@@ -9,12 +9,14 @@
     "LightBlockNoUpdate",
     "LightBlockState",
     "LightBlockLevel",
-    "LevelLightEngineMixin"
+    "LevelLightEngineMixin",
+    "ServerLevelShipLampsMixin"
   ],
   "client": [
     "client.LevelRendererLightMixin",
     "client.EntityRendererLightMixin",
-    "client.WorldSliceLightMixin"
+    "client.WorldSliceLightMixin",
+    "client.ClientLevelShipLampsMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -307,6 +307,24 @@ public class LightManager {
         LivelyLightingData.get(level).addHandPlacedLight(level.dimension(), event.getPos());
     }
 
+    /** Switch (0.11.3): {@code -Dlivelylighting.shipLampEvents=false} looks for a ship's lamps every 60 ticks alone. */
+    private static final boolean SHIP_LAMP_EVENTS = !"false".equalsIgnoreCase(System.getProperty("livelylighting.shipLampEvents", "true"));
+
+    /**
+     * A block that gives light, before or after, changed (0.11.3, from {@code ServerLevel.onBlockStateChange}). In a ship's
+     * shipyard, that ship's lamps are looked for again at the next light tick: a lamp put on a ship or taken off it waited
+     * for the 60-tick rescan before. A ship being assembled needs nothing: its first look finds the blocks it was given.
+     * Server thread; one shipyard check for a change of a light-giving block.
+     */
+    public static void lampChanged(ServerLevel level, BlockPos pos) {
+        if (!SHIP_LAMP_EVENTS || !level.getServer().isSameThread()) return;
+        Map<Long, Long> scanned = gameState.shipEmitterScanTime.get(level.dimension());
+        if (scanned == null || scanned.isEmpty() || !Ships.available() || !Ships.inShipyard(level, pos)) return;
+        ShipRef ship = Ships.managing(level, pos);
+        // due at once (not removed: a missing time reads as Long.MIN_VALUE there, and the tick minus it overflows)
+        if (ship != null && scanned.containsKey(ship.id())) scanned.put(ship.id(), level.getGameTime() - 1_000_000L);
+    }
+
     /** A hand-placed light block broken: no longer kept. */
     @SubscribeEvent
     public static void onBlockBroken(net.minecraftforge.event.level.BlockEvent.BreakEvent event) {

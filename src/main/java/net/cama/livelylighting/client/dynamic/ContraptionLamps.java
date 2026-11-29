@@ -129,7 +129,9 @@ final class ContraptionLamps {
                 return entity.position().add(centre);
             }
         };
-        long key = ((long) entity.getId() << 24) ^ (lamp.pos.asLong() & 0xFFFFFFL) ^ 0x3C00000000000000L;
+        // every bit of the contraption and of the place (0.11.4): the low 24 bits alone gave lamps differing only along x one key
+        long key = ShipLamps.UNIQUE_KEYS ? 0x3C00000000000000L | (ShipLamps.mix(entity.getId() * 0x9E3779B97F4A7C15L + lamp.pos.asLong()) & 0x00FFFFFFFFFFFFFFL)
+                : ((long) entity.getId() << 24) ^ (lamp.pos.asLong() & 0xFFFFFFL) ^ 0x3C00000000000000L;
         if (lamp.absorb != 0) {
             // a block that takes light away (0.9.0): a light that absorbs
             return new DynamicLight(key, DynamicLight.Kind.CONTRAPTION_LAMP, mover, null, lamp.level, net.cama.livelylighting.dynamiclighting.engine.LightData.ABSORB | lamp.absorb,

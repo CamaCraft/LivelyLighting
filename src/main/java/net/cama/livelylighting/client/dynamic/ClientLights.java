@@ -43,6 +43,8 @@ public final class ClientLights {
     public static void init() {
         LightSourceNet.setClientModeSink(ClientLightMode::accept);
         MinecraftForge.EVENT_BUS.addListener(ClientLights::onClientTick);
+        // a ship's chunk or lamp that came since the last tick is drawn on the next frame (0.11.3)
+        if (ShipLamps.EVENTS) MinecraftForge.EVENT_BUS.addListener(ClientLights::onRenderTick);
         MinecraftForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.LoggingOut e) -> {
             ClientLightMode.reset();
             ENGINE.forget();
@@ -103,6 +105,47 @@ public final class ClientLights {
     /** Whether the standalone lightmap mixins apply (no Colorful Lighting to draw for us). */
     public static boolean standalone() {
         return !colorful;
+    }
+
+    /**
+     * A chunk came to this client (0.11.3, the client level's {@code onChunkLoaded}, which Valkyrien Skies calls for a
+     * ship's chunk as well: it keeps those out of the game's chunk events). A ship's has its lamps drawn on the next frame.
+     */
+    public static void chunkLoaded(ClientLevel level, net.minecraft.world.level.ChunkPos pos) {
+        if (!ClientLightMode.drawsOwnLight()) return;
+        ENGINE.chunkLoaded(level, pos.x, pos.z);
+    }
+
+    /**
+     * A block that gives light, before or after, changed on this client (0.11.3, the client level's {@code setBlocksDirty};
+     * the caller drops every change where neither state gives light).
+     */
+    public static void lampChanged(ClientLevel level, net.minecraft.core.BlockPos pos, net.minecraft.world.level.block.state.BlockState was,
+                                   net.minecraft.world.level.block.state.BlockState now) {
+        if (!ClientLightMode.drawsOwnLight()) return;
+        ENGINE.lampChanged(level, pos, was, now);
+    }
+
+    /** For tests: what the ship lamp events did and cost ({@link ClientLightEngine#eventStats}). */
+    public static long[] shipLampEvents() {
+        return ENGINE.eventStats();
+    }
+
+    /** For tests: the lamps the world gave ships that are drawn ahead of their chunks now. */
+    public static int expectedShipLamps() {
+        return ENGINE.expectedLampCount();
+    }
+
+    /** Before each frame: nothing, unless an event since the last tick named a ship, whose lamps are then given at once. */
+    private static void onRenderTick(TickEvent.RenderTickEvent event) {
+        if (event.phase != TickEvent.Phase.START || !ENGINE.eventsPending()) return;
+        Minecraft mc = Minecraft.getInstance();
+        ClientLevel level = mc.level;
+        if (level == null || !ClientLightMode.drawsOwnLight()) {
+            ENGINE.dropEvents();
+            return;
+        }
+        ENGINE.flushEvents(level);
     }
 
     private static void onClientTick(TickEvent.ClientTickEvent event) {

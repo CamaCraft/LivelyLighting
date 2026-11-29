@@ -84,6 +84,23 @@ public final class ClientLightEngine {
     private static final long API_KEY_BIT = 0x4000000000000000L;
     private volatile List<DynamicLight> lights = Collections.emptyList();
     private long tick;
+    /** This engine's own ticks (the game's time stands still under a frozen tick rate while heads still turn). */
+    private long ticks;
+
+    /**
+     * Where a beam's carrier looked at this engine's last two ticks (0.11.2): a carried spot light is aimed between them
+     * through the frame. The entity's own previous head turn can't be used for that: Entity Culling's tick culling
+     * (on in the pack) runs only a part of the client tick of an entity out of view, which moves the head but never
+     * sets its previous turn, so the beam of another player behind the camera swung from where they looked when they
+     * left the view to where they look now in every tick, and the light flickered over whatever it lit.
+     */
+    private static final class Look {
+        /** The look at the tick before and at this tick, as the game gives it whole (a gravity mod's turn included). */
+        Vec3 v0, v1;
+        long seen;
+    }
+
+    private final Map<Integer, Look> looks = new HashMap<>();
 
     public List<DynamicLight> lights() {
         return lights;
@@ -91,6 +108,7 @@ public final class ClientLightEngine {
 
     public void forget() {
         fades.clear();
+        looks.clear();
         apiLast.clear();
         shipLamps.forget();
         contraptionLamps.forget();
@@ -107,6 +125,113 @@ public final class ClientLightEngine {
         return worldLamps.count();
     }
 
+    // ---- ship lamps between ticks (0.11.3) --------------------------------------------------------------------------
+
+    /**
+     * What the events cost and did, for tests: {chunks heard, of them a ship's; blocks that give light changed, of them on a
+     * ship; world lamps drawn on the ship they went to; flushes before a frame; nanoseconds in the events; in the flushes;
+     * the longest event; the longest flush}.
+     */
+    private final long[] events = new long[10];
+
+    public long[] eventStats() {
+        return events.clone();
+    }
+
+    /** How many lamps the world gave ships are drawn ahead of their chunks now (for tests). */
+    public int expectedLampCount() {
+        return shipLamps.expectedCount();
+    }
+
+    /** A chunk came to this client (the client level's {@code onChunkLoaded}; Valkyrien Skies calls it for a ship's chunk too). */
+    void chunkLoaded(ClientLevel level, int chunkX, int chunkZ) {
+        if (!ShipLamps.EVENTS) return;
+        long t0 = System.nanoTime();
+        events[0]++;
+        LivelyConfig config = LivelyConfig.get();
+        if (config.enable && config.vs_support && Ships.available()) {
+            if (shipLamps.chunkArrived(level, chunkX, chunkZ)) events[1]++;
+        }
+        long took = System.nanoTime() - t0;
+        events[6] += took;
+        if (took > events[8]) events[8] = took;
+    }
+
+    /**
+     * A block that gives light, before or after, changed on this client (the client level's {@code setBlocksDirty}): on a
+     * ship, that ship is looked at again before the next frame; a lamp of the world gone where a ship just came is drawn on
+     * that ship until its chunk comes.
+     */
+    void lampChanged(ClientLevel level, net.minecraft.core.BlockPos pos, net.minecraft.world.level.block.state.BlockState was,
+                     net.minecraft.world.level.block.state.BlockState now) {
+        if (!ShipLamps.EVENTS) return;
+        long t0 = System.nanoTime();
+        events[2]++;
+        LivelyConfig config = LivelyConfig.get();
+        if (config.enable && config.vs_support && Ships.available()) {
+            if (shipLamps.lampChanged(level, pos)) events[3]++;
+            else if (now.getLightEmission() < was.getLightEmission() && shipLamps.departed(level, pos, was, config)) events[4]++;
+        }
+        long took = System.nanoTime() - t0;
+        events[6] += took;
+        if (took > events[8]) events[8] = took;
+    }
+
+    /** Whether an event since the last tick asks for the lights to be given again before the next frame. */
+    boolean eventsPending() {
+        return shipLamps.pending();
+    }
+
+    void dropEvents() {
+        shipLamps.dropMarks();
+    }
+
+    /**
+     * Before a frame, when an event named a ship since the last tick: that ship's lamps are looked for again and given now,
+     * in place of its own lights in what was given at the tick, the rest left as they were. Its lamps show at once.
+     * Nothing is done when no event named a ship.
+     */
+    void flushEvents(ClientLevel level) {
+        if (!shipLamps.pending()) return;
+        long t0 = System.nanoTime();
+        LivelyConfig config = LivelyConfig.get();
+        if (!config.enable) {
+            shipLamps.dropMarks();
+            return;
+        }
+        Falloff falloff = Falloff.parse(config.client.falloff, Falloff.DIAMOND);
+        Vec3 camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
+        List<DynamicLight> fresh = new ArrayList<>();
+        long[] replaced = shipLamps.refreshMarked(level, camera, config, falloff, fresh);
+        if (replaced.length == 0 && fresh.isEmpty()) {
+            // only a ship chunk still waiting for its ship: nothing to give yet
+            events[7] += System.nanoTime() - t0;
+            return;
+        }
+        events[5]++;
+        it.unimi.dsi.fastutil.longs.LongOpenHashSet drop = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(replaced);
+        for (DynamicLight light : fresh) drop.add(light.ownerKey);
+        List<DynamicLight> was = lights;
+        List<DynamicLight> now = new ArrayList<>(was.size() + fresh.size());
+        for (DynamicLight light : was) {
+            if (light.kind == DynamicLight.Kind.SHIP_LAMP && drop.contains(light.ownerKey)) continue;
+            now.add(light);
+        }
+        for (DynamicLight light : fresh) {
+            now.add(light);
+            // the next tick finds it shown: no wait for its slab then either
+            Hold hold = holds.get(light.ownerKey);
+            if (hold == null) holds.put(light.ownerKey, hold = new Hold());
+            hold.lastSeen = tick;
+            hold.ready = true;
+            hold.shown = 1f;
+        }
+        lights = Collections.unmodifiableList(now);
+        long took = System.nanoTime() - t0;
+        events[7] += took;
+        if (took > events[9]) events[9] = took;
+    }
+
     /** How many merged lights there are now, the ones easing out included (for tests). */
     public int clusterCount() {
         return clusters.count();
@@ -116,6 +241,7 @@ public final class ClientLightEngine {
     public void tick(ClientLevel level) {
         LivelyConfig config = LivelyConfig.get();
         tick = level.getGameTime();
+        ticks++;
         List<DynamicLight> out = new ArrayList<>();
         if (!config.enable) {
             fades.clear();
@@ -170,6 +296,7 @@ public final class ClientLightEngine {
         ShipBlocks.snapshot(level, shipLamps, worldLamps, out);
         // fades that were not wanted this tick run out
         fades.entrySet().removeIf(e -> tick - e.getValue().lastSeen > 1200);
+        looks.values().removeIf(l -> ticks - l.seen > 40);
         lights = Collections.unmodifiableList(out);
     }
 
@@ -192,7 +319,9 @@ public final class ClientLightEngine {
             Hold hold = holds.get(light.ownerKey);
             if (hold == null) {
                 holds.put(light.ownerKey, hold = new Hold());
-                if (ColorfulBridge.slabReady(light.ownerKey)) {
+                // a ship's lamp that came with its ship or that an event found shows at once (0.11.3): the world's light it
+                // takes over was there a moment ago, and its slab takes some frames while a held light waits a tick or more
+                if (ColorfulBridge.slabReady(light.ownerKey) || light.kind == DynamicLight.Kind.SHIP_LAMP && shipLamps.drawnAtOnce(light.ownerKey)) {
                     hold.ready = true;
                     hold.shown = 1f;
                 }
@@ -204,6 +333,8 @@ public final class ClientLightEngine {
                     continue;
                 }
                 hold.ready = true;
+                // a lamp block shows whole once its slab is there, as a lamp placed in the world does (0.11.3)
+                if (light.kind == DynamicLight.Kind.SHIP_LAMP && ShipLamps.EVENTS) hold.shown = 1f;
             }
             if (hold.shown >= 1f) continue;
             final float was = hold.shown, now = Math.min(1f, was + REVEAL_STEP);
@@ -572,7 +703,15 @@ public final class ClientLightEngine {
             dataRange = fade.range;
         }
         if (shape == LightShape.SPOT) {
-            direction = pt -> entity instanceof LivingEntity ? entity.getViewVector(pt) : entity.getLookAngle();
+            if (entity instanceof LivingEntity && !(entity instanceof net.minecraft.client.player.LocalPlayer)) {
+                // another body: between the looks this engine saw at its last two ticks (the local player's own beam
+                // follows the mouse through the frame, as the game's view of it does)
+                final Look look = lookOf(entity);
+                final Vec3 v0 = look.v0, v1 = look.v1;
+                direction = pt -> pt >= 1.0f ? v1 : between(v0, v1, pt);
+            } else {
+                direction = pt -> entity instanceof LivingEntity ? entity.getViewVector(pt) : entity.getLookAngle();
+            }
         } else if (ship != null && entity instanceof ItemFrame frame && config.client.frames_on_ships_are_headlights
                 && (frame instanceof net.minecraft.world.entity.decoration.GlowItemFrame || config.client.plain_frames_are_headlights)) {
             // a lit item in a glow item frame on a ship is a headlight: a cone along the frame's facing, turned with the ship
@@ -624,6 +763,37 @@ public final class ClientLightEngine {
             out.add(new DynamicLight(key ^ SPILL_KEY_BIT, kind, mover, null, spill, rgb, LightShape.POINT, 0f, reach, falloff, -1, 0f, null, reach / spill));
         }
         return true;
+    }
+
+    /**
+     * The look of a beam's carrier this tick and the tick before, taken once a tick as the game gives the whole look now
+     * ({@code getViewVector(1)}: the head's turn now, never the previous one, and turned by a gravity mod's frame).
+     */
+    private Look lookOf(Entity entity) {
+        Vec3 now = entity.getViewVector(1.0f);
+        Look look = looks.get(entity.getId());
+        if (look == null) {
+            looks.put(entity.getId(), look = new Look());
+            look.v0 = look.v1 = now;
+            look.seen = ticks;
+        } else if (look.seen != ticks) {
+            // a carrier not seen last tick starts again from where it looks now
+            look.v0 = look.seen == ticks - 1 ? look.v1 : now;
+            look.v1 = now;
+            look.seen = ticks;
+        }
+        return look;
+    }
+
+    /** The look {@code t} of the way from {@code a} to {@code b} (unit vectors), turned evenly between them. */
+    private static Vec3 between(Vec3 a, Vec3 b, float t) {
+        double dot = Math.max(-1.0, Math.min(1.0, a.dot(b)));
+        if (dot > 0.9995) return a.lerp(b, t).normalize();
+        double angle = Math.acos(dot);
+        double s = Math.sin(angle);
+        if (s < 1.0e-4) return t < 0.5f ? a : b;
+        double wa = Math.sin((1 - t) * angle) / s, wb = Math.sin(t * angle) / s;
+        return new Vec3(a.x * wa + b.x * wb, a.y * wa + b.y * wb, a.z * wa + b.z * wb);
     }
 
     /** A headlight's spill is a light of its own beside the beam. */

@@ -1,5 +1,66 @@
 # Changelog
 
+## 0.11.4 — Unreleased
+
+### Fixed
+
+- **Two lamps of one ship no longer share a light** (2026-11-29, `client.dynamic.ShipLamps`, `client.dynamic.ContraptionLamps`).
+  A ship's lamp's key was made from the ship and the low 24 bits of the block's packed place, which hold its height and
+  part of its z and nothing of its x, so two lamps of a ship (or of a Create contraption) that differed only along x had
+  one key. Colorful Lighting keeps one slab a key and took the two for one light jumping between them, so it rebuilt that
+  slab on every tick: six ships of four glowstones, held still, rebuilt 2,287 slabs in ten seconds (4.1 ms each, a worker
+  core nine tenths busy) and uploaded as many; and the two lamps' holds and fades were one. The key is now made from every
+  bit of the ship and of the place. `-Dlivelylighting.uniqueLampKeys=false` is the way before.
+
+### Changed
+
+- **A ship's lamps can be given to Colorful Lighting with their ship** (2026-11-28, `client.dynamic.ColorfulBridge`,
+  `client.dynamic.DynamicLight`, `client.dynamic.ShipLamps`; Colorful Lighting 2.14.5). Each lamp of a ship drawn at its
+  own size now says where it sits in the ship and how the ship is turned at that moment (`DynamicLightSink.structure`), so
+  Colorful Lighting searches where its light may go in the ship's own grid of blocks, along the ship's axes, and the
+  ship's walls stop it exactly however the ship is turned. Until now the ship's blocks were written into the world's grid
+  of cells round the camera, a turned block to the cells whose centres it covers, and a lamp's light was searched there.
+  Lamps on ships drawn at another size, and every light of the world, are as before. Colorful Lighting 2.14.5 keeps this
+  off unless `-Dcolorfullighting.shipGrid=true`, and nothing is worked out for it here while it is off;
+  `-Dlivelylighting.shipGrid=false` gives it no ship either way, and a Colorful Lighting before 2.14.5 is given none.
+
+## 0.11.3 — Unreleased
+
+### Fixed
+
+- **A lamp turned into a ship's keeps its light without a dark moment** (2026-11-28, `client.dynamic.ShipLamps`,
+  `client.dynamic.ClientLightEngine`, `mixin.client.ClientLevelShipLampsMixin`). The client module looked at a ship's
+  lamps when it first saw the ship and then every 60 ticks. Valkyrien Skies can tell the client of a new ship before the
+  chunk that holds its blocks arrives, so the first look found nothing, and a block of glowstone assembled into a ship
+  left the ground round it dark for up to three seconds; a lamp then waited up to six more ticks for the slab that keeps
+  its light behind walls and came up over two. Now the client level tells the module of every chunk it is sent
+  (Valkyrien Skies keeps a ship's chunks out of the game's chunk events, but not out of the level's own call) and of every
+  block that gives light changing, and a ship named by either has its lamps looked for and drawn before the next frame,
+  the lights of no other ship touched. When a lamp of the world goes while the ship that took it is just there, the
+  lamp is drawn on that ship where it will be, at its level, in its colour and under the key it will keep, until the
+  ship's chunk with the lamp arrives (at most 20 ticks), so the world's light going leaves no dark frame. Lamps that came
+  with their ship, or that such an event found, show at once; a lamp the 60-tick look finds still waits for its slab, and
+  then shows whole instead of over two ticks. Nothing is done per frame or per tick for it while nothing changes: one
+  shipyard check per chunk that arrives and per change of a block that gives light. `-Dlivelylighting.shipLampEvents=false`
+  is the way before.
+- **A lamp put on a ship or taken off it changes the server's light at the next light tick** (2026-11-28,
+  `dynamiclighting.engine.LightManager`, `mixin.ServerLevelShipLampsMixin`; `server_blocks` and `hybrid`). The server
+  module also looked at a ship's lamps every 60 ticks alone; a change of a block that gives light in a ship's shipyard now
+  makes that ship due at once. The same switch turns it off.
+
+## 0.11.2 — Unreleased
+
+### Fixed
+
+- **Another player's flashlight no longer flickers while they are out of view** (2026-11-27,
+  `client.dynamic.ClientLightEngine`). A beam someone else carries was aimed by the game's view of their head between
+  its last two ticks. Entity Culling (with its tick culling on, as in the pack) runs only part of the client tick of an
+  entity out of the camera's view: the head turns, but its previous turn is never updated, so a player behind the
+  camera shining a flashlight past it had a beam that swung, every tick, from where they looked when they left the view
+  to where they look now, and the light flickered over everything it lit. The client module now keeps where each
+  beam's carrier looked at its own last two ticks and aims the beam between those; the player's own flashlight still
+  follows the mouse through the frame.
+
 ## 0.11.1 — Unreleased
 
 ### Fixed

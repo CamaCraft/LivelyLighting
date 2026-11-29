@@ -63,6 +63,15 @@ final class ColorfulBridge {
             }
             spot = lookup.findVirtual(sinkType, "spot", MethodType.methodType(void.class, long.class, double.class, double.class, double.class,
                     double.class, double.class, double.class, float.class, float.class, float.class, int.class, float.class));
+            try {
+                // Colorful Lighting 2.14.5: a ship's lamp's way searched in the ship's own grid (0.11.4)
+                // only while Colorful Lighting searches in ships' grids (its own switch, off by default): nothing is worked out else
+                boolean theirs = Class.forName("net.camacraft.colorfullighting.compat.dynamiclights.DynamicLightField").getField("SHIP_GRID").getBoolean(null);
+                structure = SHIP_GRID && theirs ? lookup.findVirtual(sinkType, "structure", MethodType.methodType(void.class, long.class, long.class, double.class,
+                        double.class, double.class, float[].class)) : null;
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                structure = null;
+            }
             MethodHandle register = lookup.findStatic(compat, "registerExternalProvider", MethodType.methodType(void.class, providerType));
             try {
                 blacklights = sinkType.getField("BLACKLIGHT").getInt(null) == net.cama.livelylighting.dynamiclighting.engine.LightData.BLACKLIGHT;
@@ -234,6 +243,28 @@ final class ColorfulBridge {
     }
 
     /** A ship with lamps moved: Colorful Lighting (2.10.3) rebuilds its block volume on the next tick instead of within ten. */
+    /**
+     * Switch (0.11.4): {@code -Dlivelylighting.shipGrid=false} gives Colorful Lighting no ship for a lamp, so its way is searched in
+     * the world's grid with the ship's blocks written into it, as before. Colorful Lighting's own switch is
+     * {@code -Dcolorfullighting.shipGrid=false}.
+     */
+    private static final boolean SHIP_GRID = !"false".equalsIgnoreCase(System.getProperty("livelylighting.shipGrid", "true"));
+    private static MethodHandle structure;
+
+    /**
+     * The rotation from the world's axes to a ship's at a moment of the frame, row by row (the ship's own size taken out: only
+     * ships at their own size are given), or null when the ship can't say.
+     */
+    @org.jetbrains.annotations.Nullable
+    private static float[] axesOf(net.camacraft.camafy.compat.vs.ShipRef ship, float partialTick) {
+        org.joml.Matrix4d m = ship.worldToShip(partialTick >= 1.0f ? net.camacraft.camafy.compat.vs.ShipRef.Pose.TICK : net.camacraft.camafy.compat.vs.ShipRef.Pose.RENDER);
+        if (m == null) return null;
+        org.joml.Vector3d x = m.transformDirection(new org.joml.Vector3d(1, 0, 0)), y = m.transformDirection(new org.joml.Vector3d(0, 1, 0)),
+                z = m.transformDirection(new org.joml.Vector3d(0, 0, 1));
+        // the columns are where the world's axes go; the rows of the rotation read across them
+        return new float[]{(float) x.x, (float) y.x, (float) z.x, (float) x.y, (float) y.y, (float) z.y, (float) x.z, (float) y.z, (float) z.z};
+    }
+
     static void blocksMoved() {
         if (blocksMoved == null) return;
         try {
@@ -369,6 +400,8 @@ final class ColorfulBridge {
     private static void collect(ClientLightEngine engine, ClientLevel level, float partialTick, Object sink) throws Throwable {
         partialTick = framePartialTick(partialTick);
         List<DynamicLight> lights = engine.lights();
+        // each ship's axes once a gathering, for its lamps (0.11.4)
+        java.util.Map<Long, float[]> axes = null;
         for (DynamicLight light : lights) {
             boolean absorbs = net.cama.livelylighting.dynamiclighting.engine.LightData.isAbsorber(light.rgb);
             if (absorbs && !absorbers) continue;
@@ -395,6 +428,13 @@ final class ColorfulBridge {
                 // a Colorful Lighting before 2.10.6 draws a level a block: the lamp as it is on a ship at its own size
                 float lvl = light.levelAtFrame(partialTick);
                 point.invoke(sink, light.ownerKey, p.x, p.y, p.z, lvl, rgb, light.falloff.ordinal(), Math.max(1f, lvl));
+            }
+            // a lamp of a ship at its own size: where it sits in the ship, and the ship's axes at this moment (0.11.4)
+            if (structure != null && light.ship != null && light.shipPos != null && (light.isSpot() || light.stretch == 1f)) {
+                if (axes == null) axes = new java.util.HashMap<>(4);
+                final float pt = partialTick;
+                float[] a = axes.computeIfAbsent(light.ship.id(), id -> axesOf(light.ship, pt));
+                if (a != null) structure.invoke(sink, light.ownerKey, light.ship.id(), light.shipPos.x, light.shipPos.y, light.shipPos.z, a);
             }
         }
     }

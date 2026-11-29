@@ -58,6 +58,14 @@ public final class DynamicLight {
      * is as bright at the lamp and reaches {@code level * stretch} blocks. A beam's reach is its {@link #range}.
      */
     public final float stretch;
+    /**
+     * The ship a lamp sits on and its place in the ship's coordinates (0.11.4), for Colorful Lighting to search the lamp's way in
+     * the ship's own grid; null for every other light. Set once before the light is published.
+     */
+    @Nullable
+    public net.camacraft.camafy.compat.vs.ShipRef ship;
+    @Nullable
+    public Vec3 shipPos;
 
     public DynamicLight(long ownerKey, Kind kind, Mover mover, @Nullable Mover direction, float level, int rgb, LightShape shape,
                         float outerDegrees, float range, Falloff falloff) {
@@ -96,8 +104,18 @@ public final class DynamicLight {
 
     /** This light at another level (its level between ticks with it, and its carrier's glow), everything else kept. */
     public DynamicLight withLevel(float level, @Nullable FrameLevel frameLevel, float glowLevel) {
-        return new DynamicLight(ownerKey, kind, mover, direction, level, rgb, shape, outerDegrees, range, falloff,
+        DynamicLight copy = new DynamicLight(ownerKey, kind, mover, direction, level, rgb, shape, outerDegrees, range, falloff,
                 glowLevel > 0f ? glowEntity : -1, glowLevel, frameLevel, stretch);
+        copy.ship = ship;
+        copy.shipPos = shipPos;
+        return copy;
+    }
+
+    /** This light as a lamp of a ship at {@code pos} in the ship's coordinates (0.11.4); returns itself. */
+    public DynamicLight onShip(net.camacraft.camafy.compat.vs.ShipRef ship, Vec3 pos) {
+        this.ship = ship;
+        this.shipPos = pos;
+        return this;
     }
 
     /** How far the light reaches at this tick's level: a beam its range, a point light its level by its stretch, within its range. */
