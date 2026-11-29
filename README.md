@@ -77,6 +77,13 @@ spyglass a flashlight pointing where you look (`/ll reload` reads it in). Headli
 `"shape": "spot"` and `"direction": "facing"`, or the block in `#livelylighting:headlights`; the default set makes an end rod one. MKW
 Mobility's karts carry headlights of their own through Camafy's dynamic light API. `client.spot_beams` draws the beam in the air.
 
+A third shape, `laser` (0.12.0), is a thin beam from the holding hand to whatever its holder points at, with a small light
+where it lands and none along the way. Its cost is one small point light and one ray a frame, however long the beam is.
+`range` is the beam's length (default 128); blocks stop it at any length, bodies within 32 blocks. In an item frame it
+points along the frame's facing; dropped, it shows nothing. Only the client module draws lasers: the server module and
+`gameplay_light` give a laser no light. Example:
+`{"item_id": "kubejs:laser_pointer", "nbt": {"on": true}, "light_level": 8, "shape": "laser", "range": 128, "color": "#FF2A1E", "color_nbt": "color"}`.
+
 ## The client module's keys (`client`, read by the client only)
 
 *   **`renderer`**: `auto` (Colorful Lighting's shader path where it can run, else the lightmap path), `shader`, `lightmap`, `off`. Default `auto`.
@@ -84,6 +91,7 @@ Mobility's karts carry headlights of their own through Camafy's dynamic light AP
 *   **`lightmap_rebuilds_per_tick`** (12), **`lightmap_max_reach`** (15), **`lightmap_max_moving_lamps`** (32): the lightmap path's budgets.
 *   **`shader_max_lights`** (16, at most 64), **`shader_max_distance`** (64): the lights the shaders get per frame, nearest the camera first; every terrain vertex in view evaluates each of them.
 *   **`spot_beams`** (false), **`spot_beam_opacity`** (0.06): a faint additive cone in the air along every spot light, and how visible it is at the light.
+*   **`laser_beams`** (true), **`laser_beam_opacity`** (0.85), **`laser_spot_reach`** (3): whether a laser's beam is drawn in the air (off: only the spot where it lands and its light), how solid it is, and how far the light where it lands reaches (0.5 to 8 blocks, never more than the definition's level).
 *   **`transmission`** (`voxel`, `off`): how dynamic light passes through blocks on the shader path (Colorful Lighting 2.9.0): `voxel` propagates each light through a 96-block cube of the blocks round the camera as a placed lamp's light spreads, stopped by walls, tinted by stained glass, round corners, ships' blocks included; `off` lets it through everything, as other dynamic lighting mods do.
 *   **`draw_without_server`** (true): on a server without Lively Lighting this client draws the light it can see.
 *   **`scaled_lamp_max_reach`** (24, 15 to 48): with `lamps_scale_with_ships`, the furthest in blocks an enlarged ship's lamp reaches on the shader renderer (a full-size lamp reaches 15). A lamp reaching past 15 blocks takes one of the 16 light paths of that reach, past 24 one of 4 (Colorful Lighting's slab classes); the lights beyond those shine through walls.
@@ -125,6 +133,12 @@ With `vs_support`, a Valkyrien Skies ship's lamps light the world as it moves (t
 lamps and other ships' lamps light the ship, an entity on a ship lights the world; a Create contraption's lamps do the same
 (Create is optional). In the client module the lamps follow the ship's render pose and the contraption's render transform every
 frame; a headlight block on either is a spot light along its facing.
+
+A lamp turned into a ship goes on shining from the frame the world's block goes (0.11.3 to 0.11.5): the ship is looked at
+when its chunks come and when a lamp on it changes, a lamp of the world that went to a ship is drawn on it until its chunk
+comes, and one that went before the client knew its ship (Valkyrien Skies' ship creator moves the block as an ordinary
+change, and the client learns of a new ship only at its next tick) is drawn where it was until the ship is known, 75 ms at
+most without a sign of a ship coming (`-Dlivelylighting.shipLampBridgeMs`, 0 for not at all).
 
 A ship built or set to another size carries lamps of that size (`lamps_scale_with_ships`, 0.6.8; the client module needs
 Colorful Lighting 2.10.6 for it): at half size a lamp reaches half as far, at twice the size twice as far, up to
@@ -241,6 +255,11 @@ Each file in this directory defines a single item's dynamic lighting properties.
 
 The default files (0.10.1): torches whoosh softly with a little flame and smoke, and hiss when water or rain puts them out; lanterns clink on their chain with no flame; campfires crackle; a lava bucket pops; glowstone, sea lanterns and shroomlights sparkle; blaze rods, magma cream and jack o'lanterns give a small flame; a beacon chimes once; the conduit, the ender chest, the enchanting table, end rods, nether stars and end crystals give particles only. A default file nobody edited is rewritten with these on load; an edited one is left as it is.
 
+Item lights added to the defaults later are written once into an existing folder that has no file for them (0.11.5:
+a block of redstone, red, level 7; Twilight Forest's fiery sword, pickaxe, ingot, block, armour, Fiery Blood and Fiery
+Tears; the pack's `kubejs:fiery_*` weapons; Umbral Skies' fiery gloves, orange), their ids noted in
+`item_definitions/added-defaults.txt` so that a deleted definition stays deleted.
+
 *   **`item_id`**: The registry name of the item. Supports regex (e.g., `regex:.*torch`). **Note:** While powerful, complex regex patterns can impact performance. Prefer simple patterns or exact IDs when possible.
 *   **`light_level`**: The light level (0-15).
 *   **`water_sensitive`**: If `true`, the light extinguishes in water or rain.
@@ -305,7 +324,7 @@ mammals found to glow under ultraviolet. A file can be deleted or edited; the de
 *   `/ll sound <on|off>`: Switches the sounds of your own lights on or off, for everyone who hears them (kept by the server and told to the clients that play the sounds themselves).
 *   `/ll add <entity> <level>`: Forces an entity to emit light.
 *   `/ll remove <entity>`: Removes forced light from an entity.
-*   `/ll config <option> <value>`: Modifies main config options in-game.
+*   `/ll config <option> <value>`: Modifies main config options in-game. The option and the value complete as they are typed (0.11.5): every setting the command can change (`client.` and `experimental.` ones included), then `true`/`false` for a switch, the choices of `lighting_mode`, `client.renderer`, `client.falloff` and `client.transmission`, and the value it holds now (marked "now").
 
 `/ll toggle` for yourself and `/ll sound` are everyone's. The others ask for operator level 2, or the permission
 `livelylighting.command.livelylighting` from a permissions mod (LuckPerms, through Camafy's `Permissions`, 0.1.89).

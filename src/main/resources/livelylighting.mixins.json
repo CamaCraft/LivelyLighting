@@ -16,7 +16,8 @@
     "client.LevelRendererLightMixin",
     "client.EntityRendererLightMixin",
     "client.WorldSliceLightMixin",
-    "client.ClientLevelShipLampsMixin"
+    "client.ClientLevelShipLampsMixin",
+    "client.ClientPacketListenerShipChunksMixin"
   ],
   "injectors": {
     "defaultRequire": 1

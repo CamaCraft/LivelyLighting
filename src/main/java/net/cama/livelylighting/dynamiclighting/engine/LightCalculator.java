@@ -366,7 +366,10 @@ public class LightCalculator {
     }
 
     private static LightData gate(LightData data) {
-        return data != null && data.level > 0 && LightData.isAbsorber(data.color) && !ABSORBERS.get() ? EMPTY_LIGHT_DATA : data;
+        // a laser (0.12.0) lights only where it lands, which the client module works out: no light at its holder for the
+        // server module's blocks or the game's rules
+        return data != null && data.level > 0 && (LightData.isAbsorber(data.color) || data.shape == net.cama.livelylighting.source.LightShape.LASER)
+                && !ABSORBERS.get() ? EMPTY_LIGHT_DATA : data;
     }
 
     public static LightData getEntityLightLevel(Entity entity, Level level, LivelyConfig config) {

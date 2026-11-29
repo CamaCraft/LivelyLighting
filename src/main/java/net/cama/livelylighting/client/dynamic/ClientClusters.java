@@ -120,7 +120,7 @@ final class ClientClusters {
 
     /** Whether a light can take part in merging: a point light at its full reach. */
     private static boolean merges(DynamicLight light) {
-        if (light.isSpot() || light.level <= 0f) return false;
+        if (light.isSpot() || light.laser != null || light.level <= 0f) return false;
         // a blacklight is no colour to blend with the lights beside it
         if (light.rgb == net.cama.livelylighting.dynamiclighting.engine.LightData.BLACKLIGHT) return false;
         if (net.cama.livelylighting.dynamiclighting.engine.LightData.isAbsorber(light.rgb)) return false;

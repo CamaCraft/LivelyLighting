@@ -66,6 +66,9 @@ public final class DynamicLight {
     public net.camacraft.camafy.compat.vs.ShipRef ship;
     @Nullable
     public Vec3 shipPos;
+    /** The beam of a laser whose landing spot this light is (0.12.0); null for every other light. Set once before publishing. */
+    @Nullable
+    public Laser laser;
 
     public DynamicLight(long ownerKey, Kind kind, Mover mover, @Nullable Mover direction, float level, int rgb, LightShape shape,
                         float outerDegrees, float range, Falloff falloff) {
@@ -108,6 +111,7 @@ public final class DynamicLight {
                 glowLevel > 0f ? glowEntity : -1, glowLevel, frameLevel, stretch);
         copy.ship = ship;
         copy.shipPos = shipPos;
+        copy.laser = laser;
         return copy;
     }
 

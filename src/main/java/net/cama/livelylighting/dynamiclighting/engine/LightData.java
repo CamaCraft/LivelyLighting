@@ -144,7 +144,7 @@ public class LightData {
     /** The reach in blocks this light is drawn to. */
     public float reach() {
         if (range > 0) return range;
-        return shape == LightShape.SPOT ? LightShape.DEFAULT_SPOT_RANGE : level;
+        return shape == LightShape.SPOT ? LightShape.DEFAULT_SPOT_RANGE : shape == LightShape.LASER ? LightShape.DEFAULT_LASER_RANGE : level;
     }
 
     @Override

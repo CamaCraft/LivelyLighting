@@ -47,6 +47,16 @@ import java.util.Map;
  * once rather than wait for their slab ({@link #drawnAtOnce}). {@code -Dlivelylighting.shipLampEvents=false} is the way
  * before.
  *
+ * <p>A lamp of the world that goes before its ship is known (0.11.5): Valkyrien Skies gives the client world a new ship only
+ * at the client's next tick (its client ship world runs the ship packets it got at its tick), while a block change is applied
+ * at the next frame. VS's ship creator (the item that turns the block it is used on into a ship) moves the block as an
+ * ordinary change, so the world's block could go up to a tick before the client knew the ship that took it: no ship stood
+ * there, nothing was drawn, and the ground went dark until that tick. Such a lamp gone to air is now drawn where it was
+ * ({@link #bridged}) until the ship that took it is known (then it goes on as a lamp drawn ahead of its chunk, or the ship's
+ * own lamp, under the key the ship lamp has) or a short while passes: {@link #BRIDGE_NANOS}, longer when a ship chunk came
+ * for a ship the client doesn't know yet (VS holds those until it knows the ship: a ship is on its way).
+ * {@code -Dlivelylighting.shipLampBridgeMs=0} draws nothing for it, as before.
+ *
  * <p>Where nothing takes the ship's own blocks into account (the lightmap renderer, or transmission off), a point lamp
  * shines in the colour its light leaves the ship's blocks with (0.6.4): Colorful Lighting's stored light round the lamp in
  * the shipyard, so glowstone boxed in red glass lights the ground red, as it does through the shaders' block volume. Asked
@@ -63,6 +73,18 @@ final class ShipLamps {
     private static final int MAX_CHANGED = 64;
     /** Switch (0.11.3): {@code -Dlivelylighting.shipLampEvents=false} looks at ships when first seen and every 60 ticks alone. */
     static final boolean EVENTS = !"false".equalsIgnoreCase(System.getProperty("livelylighting.shipLampEvents", "true"));
+    /**
+     * Switch (0.11.5): {@code -Dlivelylighting.shipLampBridgeMs=<ms>} is how long a lamp of the world gone to air where no
+     * ship is known is drawn where it was, waiting for a ship to take it (75 by default; 0 for not at all). A broken lamp
+     * with no ship stays lit this long at most, about as long as the world's own light takes to leave the section's mesh.
+     */
+    static final long BRIDGE_NANOS = Math.max(0L, Long.getLong("livelylighting.shipLampBridgeMs", 75L)) * 1_000_000L;
+    /** How long the wait lasts when a ship chunk came for a ship not known yet, from a second before the lamp went on. */
+    private static final long BRIDGE_COMING_NANOS = 400_000_000L;
+    private static final long COMING_BEFORE_NANOS = 1_000_000_000L;
+    private static final int MAX_BRIDGED = 16;
+    /** The id the bridged lamps' lights are given under, as if they were a ship's (no VS ship has a negative id). */
+    private static final long BRIDGE_ID = Long.MIN_VALUE + 0x5B;
 
     private static final int HUE_TICKS = 20;
 
@@ -91,6 +113,15 @@ final class ShipLamps {
     /** A lamp the world gave a ship whose chunk holding it hasn't come: drawn from where it will be until {@code until}. */
     private record Expected(BlockPos pos, BlockState state, int level, long until) {}
 
+    /** A lamp of the world gone to air where no ship was known (0.11.5): drawn where it was from {@code since} (nano time). */
+    private record Bridged(BlockPos pos, BlockState state, int level, long since) {}
+
+    private final List<Bridged> bridged = new ArrayList<>(2);
+    /** When a ship chunk last came for a ship this client didn't know (nano time), 0 for never. */
+    private long shipComingAt;
+    /** {bridges begun, handed to their ship, given up}, for tests. */
+    private final long[] bridgeStats = new long[3];
+
     private final Map<Long, Scan> scans = new HashMap<>();
     /** Ships to look at again before the next frame: a chunk of theirs came, or a block that gives light changed on them. */
     private final LongOpenHashSet marked = new LongOpenHashSet();
@@ -117,6 +148,18 @@ final class ShipLamps {
         given.clear();
         atOnce.clear();
         orphans.clear();
+        bridged.clear();
+        shipComingAt = 0;
+    }
+
+    /** For tests: {bridges begun, handed to their ship, given up} (0.11.5). */
+    long[] bridgeStats() {
+        return bridgeStats.clone();
+    }
+
+    /** How many lamps of the world are drawn where they were, waiting for their ship (for tests). */
+    int bridgedCount() {
+        return bridged.size();
     }
 
     /** Whether a ship was found to carry lamps at its last scan. */
@@ -125,9 +168,28 @@ final class ShipLamps {
         return scan != null && !scan.lamps.isEmpty();
     }
 
-    /** Whether an event since the last look named a ship. */
+    /** Whether an event since the last look named a ship, or a lamp drawn where it was has waited its time out (per frame: no look-up). */
     boolean pending() {
-        return !marked.isEmpty();
+        if (!marked.isEmpty()) return true;
+        if (bridged.isEmpty()) return false;
+        long t = System.nanoTime();
+        for (Bridged b : bridged) if (t - b.since > lifetime(b)) return true;
+        return false;
+    }
+
+    /** How long a lamp of the world gone where no ship was known is drawn where it was. */
+    private long lifetime(Bridged b) {
+        return shipComingAt != 0 && shipComingAt - b.since > -COMING_BEFORE_NANOS ? Math.max(BRIDGE_NANOS, BRIDGE_COMING_NANOS) : BRIDGE_NANOS;
+    }
+
+    /**
+     * A chunk packet came to this client, before Valkyrien Skies decides whether to hold it (0.11.5, the packet listener's
+     * {@code handleLevelChunkWithLight}, render thread): a ship chunk whose ship the client doesn't know yet means a ship is on
+     * its way, and a lamp of the world drawn where it was waits for it longer.
+     */
+    void chunkPacket(ClientLevel level, int chunkX, int chunkZ) {
+        if (!Ships.chunkInShipyard(level, chunkX, chunkZ)) return;
+        if (Ships.managing(level, (chunkX << 4) + 8, 0, (chunkZ << 4) + 8) == null) shipComingAt = System.nanoTime();
     }
 
     /** Whether a ship's lamp is to be drawn at once rather than wait for its slab (it came with its ship, or an event found it). */
@@ -184,11 +246,29 @@ final class ShipLamps {
      * {@link #ARRIVAL_TICKS} stands where it was, the block went to that ship: until the ship's chunk holding it comes, the
      * lamp is drawn on the ship where it will be. True when it is. Render thread.
      */
-    boolean departed(ClientLevel level, BlockPos pos, BlockState state, LivelyConfig config) {
+    boolean departed(ClientLevel level, BlockPos pos, BlockState state, BlockState now, LivelyConfig config) {
         if (state.is(Blocks.LIGHT) && !config.light_blocks_are_lamps) return false;
         if (LightColors.absorbOf(state) != 0) return false;
         int lampLevel = LightColors.levelOf(state);
         if (lampLevel <= 0) return false;
+        int took = toShip(level, pos, state, lampLevel);
+        if (took != NO_SHIP) return took == AHEAD;
+        // no ship known there (0.11.5): the ship that took it may not be given to the client world yet
+        if (BRIDGE_NANOS > 0 && now.isAir() && bridged.size() < MAX_BRIDGED) {
+            bridged.add(new Bridged(pos.immutable(), state, lampLevel, System.nanoTime()));
+            marked.add(BRIDGE_ID);
+            bridgeStats[0]++;
+        }
+        return false;
+    }
+
+    private static final int NO_SHIP = 0, AHEAD = 1, OWN = 2;
+
+    /**
+     * The ship seen for no more than {@link #ARRIVAL_TICKS} that stands where a lamp of the world was: {@link #AHEAD} when the
+     * lamp is now drawn on it ahead of its chunk, {@link #OWN} when it is drawn already (or can't be), {@link #NO_SHIP}.
+     */
+    private int toShip(ClientLevel level, BlockPos pos, BlockState state, int lampLevel) {
         long now = level.getGameTime();
         Vec3 centre = Vec3.atCenterOf(pos);
         for (ShipRef ship : Ships.intersecting(level, new AABB(pos).deflate(0.25))) {
@@ -198,15 +278,55 @@ final class ShipLamps {
             Vec3 at = ship.toShip(centre);
             if (at == null) continue;
             BlockPos shipPos = BlockPos.containing(at);
-            if (scan != null && near(scan.lamps, shipPos)) return false; // its own lamp is drawn already
+            if (scan != null && near(scan.lamps, shipPos)) return OWN; // its own lamp is drawn already
+            // its chunk is here: the look the ship is marked for finds the lamp itself
+            if (level.getChunkSource().getChunkNow(shipPos.getX() >> 4, shipPos.getZ() >> 4) != null) {
+                marked.add(ship.id());
+                return OWN;
+            }
             List<Expected> list = expected.get(ship.id());
             if (list == null) expected.put(ship.id(), list = new ArrayList<>(2));
-            if (list.size() >= MAX_CHANGED) return false;
+            if (list.size() >= MAX_CHANGED) return OWN;
             list.add(new Expected(shipPos, state, lampLevel, now + EXPECT_TICKS));
             marked.add(ship.id());
-            return true;
+            return AHEAD;
         }
-        return false;
+        return NO_SHIP;
+    }
+
+    /**
+     * The lamps of the world drawn where they were: one a ship now known stands on goes to that ship (in the same look, so
+     * the light changes hands on one frame); one that has waited its time out is given up.
+     */
+    private void adoptBridged(ClientLevel level) {
+        if (bridged.isEmpty()) return;
+        long t = System.nanoTime();
+        var it = bridged.iterator();
+        while (it.hasNext()) {
+            Bridged b = it.next();
+            if (toShip(level, b.pos, b.state, b.level) != NO_SHIP) {
+                it.remove();
+                marked.add(BRIDGE_ID);
+                bridgeStats[1]++;
+            } else if (t - b.since > lifetime(b)) {
+                it.remove();
+                marked.add(BRIDGE_ID);
+                bridgeStats[2]++;
+            }
+        }
+    }
+
+    /** The lights of the lamps drawn where they were, into {@code out}, shown at once. */
+    private void bridgeLights(Falloff falloff, List<DynamicLight> out) {
+        for (Bridged b : bridged) {
+            Vec3 centre = Vec3.atCenterOf(b.pos);
+            BlockLightDefs.BlockLightData def = BlockLightDefs.get(b.state.getBlock());
+            int rgb = def != null && def.color() >= 0 ? def.color() : LightColors.ofBlock(b.state);
+            long key = 0x5B00000000000000L | (mix(b.pos.asLong()) & 0x00FFFFFFFFFFFFFFL);
+            DynamicLight light = new DynamicLight(key, DynamicLight.Kind.SHIP_LAMP, pt -> centre, null, b.level, rgb, LightShape.POINT, 0f, b.level, falloff);
+            atOnce.add(key);
+            out.add(light);
+        }
     }
 
     /** The ships' lamps this tick, as lights; nearest the camera first across ships, under the caps. */
@@ -217,6 +337,7 @@ final class ShipLamps {
             return;
         }
         adoptOrphans(level);
+        adoptBridged(level);
         long now = level.getGameTime();
         // the shaders' block volume holds the ship's blocks and tints the lamp itself; elsewhere the lamp carries the tint
         boolean ownHue = !ClientLights.slabsTintLamps();
@@ -228,6 +349,11 @@ final class ShipLamps {
             lightsOf(level, ship, camera, config, falloff, ownHue, now, found);
             if (found.size() > from) given.put(ship.id(), keys(found, from));
         });
+        if (!bridged.isEmpty()) {
+            int from = found.size();
+            bridgeLights(falloff, found);
+            given.put(BRIDGE_ID, keys(found, from));
+        }
         marked.clear();
         changed.clear();
         List<DynamicLight> lamps = found;
@@ -251,6 +377,7 @@ final class ShipLamps {
      */
     long[] refreshMarked(ClientLevel level, Vec3 camera, LivelyConfig config, Falloff falloff, List<DynamicLight> out) {
         adoptOrphans(level);
+        adoptBridged(level);
         if (marked.isEmpty()) return new long[0];
         long now = level.getGameTime();
         boolean ownHue = !ClientLights.slabsTintLamps();
@@ -258,6 +385,12 @@ final class ShipLamps {
         for (long id : marked.toLongArray()) {
             long[] was = given.remove(id);
             if (was != null) replaced.addElements(replaced.size(), was);
+            if (id == BRIDGE_ID) {
+                int from = out.size();
+                bridgeLights(falloff, out);
+                if (out.size() > from) given.put(id, keys(out, from));
+                continue;
+            }
             ShipRef ship = Ships.byId(level, id);
             if (ship == null || !ship.isLoaded()) continue;
             int from = out.size();
@@ -274,6 +407,7 @@ final class ShipLamps {
         marked.clear();
         changed.clear();
         orphans.clear();
+        bridged.clear();
     }
 
     /** One ship's lamps as lights into {@code out}: looked for again when due, named by an event or new, and its expected lamps. */

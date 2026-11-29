@@ -135,7 +135,23 @@ public final class ClientLightEngine {
     private final long[] events = new long[10];
 
     public long[] eventStats() {
-        return events.clone();
+        // and since 0.11.5 {lamps of the world drawn where they were, handed to their ship, given up}
+        long[] bridges = shipLamps.bridgeStats();
+        long[] all = java.util.Arrays.copyOf(events, events.length + bridges.length);
+        System.arraycopy(bridges, 0, all, events.length, bridges.length);
+        return all;
+    }
+
+    /** How many lamps of the world are drawn where they were, waiting for the ship that took them (for tests). */
+    public int bridgedLampCount() {
+        return shipLamps.bridgedCount();
+    }
+
+    /** A chunk packet came, before Valkyrien Skies may hold it for a ship this client doesn't know yet (0.11.5). */
+    void chunkPacket(ClientLevel level, int chunkX, int chunkZ) {
+        if (!ShipLamps.EVENTS || ShipLamps.BRIDGE_NANOS <= 0) return;
+        LivelyConfig config = LivelyConfig.get();
+        if (config.enable && config.vs_support && Ships.available()) shipLamps.chunkPacket(level, chunkX, chunkZ);
     }
 
     /** How many lamps the world gave ships are drawn ahead of their chunks now (for tests). */
@@ -170,7 +186,7 @@ public final class ClientLightEngine {
         LivelyConfig config = LivelyConfig.get();
         if (config.enable && config.vs_support && Ships.available()) {
             if (shipLamps.lampChanged(level, pos)) events[3]++;
-            else if (now.getLightEmission() < was.getLightEmission() && shipLamps.departed(level, pos, was, config)) events[4]++;
+            else if (now.getLightEmission() < was.getLightEmission() && shipLamps.departed(level, pos, was, now, config)) events[4]++;
         }
         long took = System.nanoTime() - t0;
         events[6] += took;
@@ -702,7 +718,16 @@ public final class ClientLightEngine {
             cone = fade.cone;
             dataRange = fade.range;
         }
-        if (shape == LightShape.SPOT) {
+        // a laser points from a body or a frame; a dropped one points nowhere (0.12.0)
+        if (shape == LightShape.LASER && !(entity instanceof LivingEntity) && !(entity instanceof ItemFrame)) return false;
+        if (shape == LightShape.LASER && entity instanceof ItemFrame laserFrame) {
+            // along the frame's facing, turned with its ship
+            Vec3 local = Vec3.atLowerCornerOf(laserFrame.getDirection().getNormal());
+            direction = ship == null ? pt -> local : pt -> {
+                Vec3 d = ship.dirToWorld(local);
+                return d == null ? local : d;
+            };
+        } else if (shape == LightShape.SPOT || shape == LightShape.LASER) {
             if (entity instanceof LivingEntity && !(entity instanceof net.minecraft.client.player.LocalPlayer)) {
                 // another body: between the looks this engine saw at its last two ticks (the local player's own beam
                 // follows the mouse through the frame, as the game's view of it does)
@@ -726,14 +751,15 @@ public final class ClientLightEngine {
             headlight = true;
         }
         // the reach follows the faded level for a point (the wanted level is 0 while a light fades out); a spot keeps its range
-        float range = dataRange > 0 ? dataRange : shape == LightShape.SPOT ? LightShape.DEFAULT_SPOT_RANGE : level;
+        float range = dataRange > 0 ? dataRange : shape == LightShape.SPOT ? LightShape.DEFAULT_SPOT_RANGE
+                : shape == LightShape.LASER ? LightShape.DEFAULT_LASER_RANGE : level;
         // a lit frame on a ship drawn at another size is one of its lamps: its reach goes with the ship's scale (0.6.8)
         float stretch = 1f;
         if (ship != null && entity instanceof ItemFrame) {
             double scale = net.cama.livelylighting.source.ShipLampScale.of(ship, config);
             if (shape == LightShape.SPOT) {
                 range = net.cama.livelylighting.source.ShipLampScale.spotRange(range, scale);
-            } else if (scale != 1.0 && dataRange <= 0) {
+            } else if (shape == LightShape.POINT && scale != 1.0 && dataRange <= 0) {
                 stretch = net.cama.livelylighting.source.ShipLampScale.stretch(level, scale, Math.max(15, Math.min(48, config.client.scaled_lamp_max_reach)));
                 range = level * stretch;
             }
@@ -750,6 +776,16 @@ public final class ClientLightEngine {
         if (wanted <= 0 && fade == null) colours.remove(key);
         // whoever holds a beam is drawn a little lit in its colour (0.6.5, client.spot_holder_glow): the beam points away from them
         boolean absorbs = net.cama.livelylighting.dynamiclighting.engine.LightData.isAbsorber(rgb);
+        if (shape == LightShape.LASER && direction != null) {
+            // a laser (0.12.0): its light is a small one where the beam lands, traced each frame; the beam is drawn by Laser
+            Laser laser = new Laser(entity, mover, direction, range, laserSide(entity, slot), wanted > 0, rgb);
+            float reach = (float) Math.max(0.5, Math.min(Math.min(8.0, config.client.laser_spot_reach), level));
+            DynamicLight landing = new DynamicLight(key, kind, laser::spot, null, level, rgb, LightShape.POINT, 0f, reach, falloff,
+                    -1, 0f, null, reach / level);
+            landing.laser = laser;
+            out.add(landing);
+            return true;
+        }
         float holderGlow = !absorbs && shape == LightShape.SPOT && direction != null && entity instanceof LivingEntity
                 ? Math.min(Math.max(0, Math.min(15, config.client.spot_holder_glow)), level) : 0f;
         // a headlight on a ship (0.7.1): its frame is drawn lit, and a dim light round it shows the ship it is on
@@ -794,6 +830,13 @@ public final class ClientLightEngine {
         if (s < 1.0e-4) return t < 0.5f ? a : b;
         double wa = Math.sin((1 - t) * angle) / s, wb = Math.sin(t * angle) / s;
         return new Vec3(a.x * wa + b.x * wb, a.y * wa + b.y * wb, a.z * wa + b.z * wb);
+    }
+
+    /** Which side a laser in this slot is held on: 1 the right hand, -1 the left, 0 neither (a helmet's, a frame's). */
+    private static int laserSide(Entity entity, int slot) {
+        if (!(entity instanceof LivingEntity living) || (slot != 1 && slot != 2)) return 0;
+        boolean right = living.getMainArm() == net.minecraft.world.entity.HumanoidArm.RIGHT;
+        return (slot == 1) == right ? 1 : -1;
     }
 
     /** A headlight's spill is a light of its own beside the beam. */

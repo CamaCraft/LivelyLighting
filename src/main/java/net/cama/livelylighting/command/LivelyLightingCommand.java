@@ -19,7 +19,18 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
+import net.minecraft.commands.SharedSuggestionProvider;
+import org.jetbrains.annotations.Nullable;
+
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
 
 public class LivelyLightingCommand {
@@ -72,8 +83,85 @@ public class LivelyLightingCommand {
             .then(Commands.literal("config")
                 .requires(STAFF)
                 .then(Commands.argument("option", StringArgumentType.word())
+                    .suggests(LivelyLightingCommand::suggestOptions)
                     .then(Commands.argument("value", StringArgumentType.greedyString())
+                        .suggests(LivelyLightingCommand::suggestValues)
                         .executes(LivelyLightingCommand::setConfig))));
+    }
+
+    // ---- what the config subcommand offers while it is typed (0.11.5) --------------------------------------------------
+
+    /** The values a text option takes, beside whatever it holds now. */
+    private static final Map<String, List<String>> CHOICES = Map.of(
+            "lighting_mode", List.of("client", "server_blocks", "hybrid"),
+            "client.renderer", List.of("auto", "shader", "lightmap", "off"),
+            "client.falloff", List.of("diamond", "round"),
+            "client.transmission", List.of("voxel", "off"));
+
+    /** Every option the command can set: the settings' own names, {@code client.} and {@code experimental.} ones prefixed. */
+    private static List<String> optionNames() {
+        List<String> out = new ArrayList<>();
+        addOptions(out, LivelyConfig.class, "");
+        addOptions(out, LivelyConfig.Client.class, "client.");
+        addOptions(out, LivelyConfig.Experimental.class, "experimental.");
+        return out;
+    }
+
+    private static void addOptions(List<String> out, Class<?> type, String prefix) {
+        for (Field f : type.getFields()) {
+            if (Modifier.isStatic(f.getModifiers()) || !settable(f.getType())) continue;
+            out.add(prefix + f.getName());
+        }
+    }
+
+    private static boolean settable(Class<?> type) {
+        return type == boolean.class || type == int.class || type == long.class || type == float.class || type == double.class || type == String.class;
+    }
+
+    /** The field an option names and the object holding it; null for none. */
+    @Nullable
+    private static Object[] fieldOf(LivelyConfig config, String option) {
+        try {
+            if (option.startsWith("experimental.")) return new Object[]{LivelyConfig.Experimental.class.getField(option.substring(13)), config.experimental};
+            if (option.startsWith("client.")) return new Object[]{LivelyConfig.Client.class.getField(option.substring(7)), config.client};
+            Field f = LivelyConfig.class.getField(option);
+            return Modifier.isStatic(f.getModifiers()) ? null : new Object[]{f, config};
+        } catch (NoSuchFieldException e) {
+            return null;
+        }
+    }
+
+    private static CompletableFuture<Suggestions> suggestOptions(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+        return SharedSuggestionProvider.suggest(optionNames(), builder);
+    }
+
+    /** A boolean's two values, a text option's choices, and the value the option holds now (marked "now"). */
+    private static CompletableFuture<Suggestions> suggestValues(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+        String option = StringArgumentType.getString(context, "option");
+        Object[] at = fieldOf(LivelyConfig.get(), option);
+        if (at == null) return builder.buildFuture();
+        Field field = (Field) at[0];
+        String current;
+        try {
+            Object v = field.get(at[1]);
+            current = v == null ? null : String.valueOf(v);
+        } catch (IllegalAccessException e) {
+            current = null;
+        }
+        java.util.LinkedHashSet<String> values = new java.util.LinkedHashSet<>();
+        if (field.getType() == boolean.class) {
+            values.add("true");
+            values.add("false");
+        }
+        values.addAll(CHOICES.getOrDefault(option, List.of()));
+        if (current != null) values.add(current);
+        String typed = builder.getRemaining().toLowerCase(Locale.ROOT);
+        for (String v : values) {
+            if (!v.toLowerCase(Locale.ROOT).startsWith(typed)) continue;
+            if (v.equals(current)) builder.suggest(v, Component.literal("now"));
+            else builder.suggest(v);
+        }
+        return builder.buildFuture();
     }
 
     private static int reloadConfig(CommandContext<CommandSourceStack> context) {
@@ -194,11 +282,21 @@ public class LivelyLightingCommand {
             }
             
             if (field.getType() == boolean.class) {
+                // "true" or "false" only: anything else used to be read as false
+                if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false")) throw new NumberFormatException(value);
                 field.setBoolean(target, Boolean.parseBoolean(value));
             } else if (field.getType() == int.class) {
-                field.setInt(target, Integer.parseInt(value));
+                field.setInt(target, Integer.parseInt(value.trim()));
+            } else if (field.getType() == long.class) {
+                field.setLong(target, Long.parseLong(value.trim()));
+            } else if (field.getType() == float.class) {
+                float f = Float.parseFloat(value.trim());
+                if (!Float.isFinite(f)) throw new NumberFormatException(value);
+                field.setFloat(target, f);
             } else if (field.getType() == double.class) {
-                field.setDouble(target, Double.parseDouble(value));
+                double d = Double.parseDouble(value.trim());
+                if (!Double.isFinite(d)) throw new NumberFormatException(value);
+                field.setDouble(target, d);
             } else if (field.getType() == String.class) {
                 field.set(target, value);
             } else {

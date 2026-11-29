@@ -211,6 +211,13 @@ public class LivelyConfig {
         public boolean spot_beams = false;
         // The beam's opacity at the light, 0 to 1 (0.22 before 0.6.0: far too solid).
         public double spot_beam_opacity = 0.06;
+        // A laser (a definition with "shape": "laser", 0.12.0) draws its thin beam in the air from its holder to where it
+        // lands (off: only the spot where it lands, and its light).
+        public boolean laser_beams = true;
+        // The laser beam's opacity, 0 to 1.
+        public double laser_beam_opacity = 0.85;
+        // How far the light where a laser lands reaches, blocks (0.5 to 8; never more than the definition's level).
+        public double laser_spot_reach = 3.0;
         // A server without Lively Lighting (a vanilla server, another pack) says nothing about a mode: on, this client
         // draws the light it can see anyway (its own and other players' held items, burning mobs, ships' lamps), as other
         // dynamic lighting mods do; off, nothing is drawn there. A server with an older Lively Lighting places blocks and
@@ -338,6 +345,33 @@ public class LivelyConfig {
             "minecraft:end_crystal|15|false|minecraft:end_rod|null|null"
     );
 
+    /**
+     * Item lights added to the defaults after the folder was first written (0.11.5), as {@code DEFAULT_ITEMS} with a colour
+     * after the sounds: each is written once into a folder that has no file for it, and its id noted in
+     * {@link #ADDED_ITEMS_FILE}, so a definition deleted afterwards stays deleted. A block of redstone gives a modest red
+     * light in the hand, on the ground and on a ship's deck; Twilight Forest's fiery metal (the sword, the pickaxe, the
+     * ingot, the block, the armour, and the Hydra's and the Ur-Ghast's drops it is made from), the pack's fiery weapons
+     * (generated per material under {@code kubejs:fiery_*}) and the Umbral Skies fiery gloves glow like hot metal. A
+     * definition for an item that isn't installed does nothing.
+     */
+    private static final List<String> ADDED_ITEMS = Arrays.asList(
+            "minecraft:redstone_block|7|false|null|null|null|#FF2A14",
+            "twilightforest:fiery_sword|9|false|null|null|null|#FF7A2A",
+            "twilightforest:fiery_pickaxe|9|false|null|null|null|#FF7A2A",
+            "twilightforest:fiery_ingot|8|false|null|null|null|#FF7A2A",
+            "twilightforest:fiery_block|12|false|null|null|null|#FF7A2A",
+            "twilightforest:fiery_helmet|6|false|null|null|null|#FF7A2A",
+            "twilightforest:fiery_chestplate|6|false|null|null|null|#FF7A2A",
+            "twilightforest:fiery_leggings|6|false|null|null|null|#FF7A2A",
+            "twilightforest:fiery_boots|6|false|null|null|null|#FF7A2A",
+            "twilightforest:fiery_blood|6|false|null|null|null|#FF4A1E",
+            "twilightforest:fiery_tears|6|false|null|null|null|#FF4A1E",
+            "umbral_skies:fiery_gloves|6|false|null|null|null|#FF7A2A",
+            "regex:kubejs:fiery_[a-z0-9_]+|9|false|null|null|null|#FF7A2A"
+    );
+    /** The ids of {@link #ADDED_ITEMS} already written once into the folder (not a definition: the loaders read .json only). */
+    private static final Path ADDED_ITEMS_FILE = ITEM_DEFINITIONS_DIR.resolve("added-defaults.txt");
+
     /** The defaults before 0.10.1: a definition file still exactly one of these is rewritten to its new default on load. */
     private static final List<String> OLD_DEFAULT_ITEMS = Arrays.asList(
             "minecraft:torch|14|true|minecraft:flame|minecraft:block.fire.ambient|minecraft:block.fire.extinguish",
@@ -398,7 +432,8 @@ public class LivelyConfig {
             } else {
                 upgradeDefaultItems();
             }
-            
+            addNewDefaultItems();
+
             if (!Files.exists(ENTITY_DEFINITIONS_DIR)) {
                 Files.createDirectories(ENTITY_DEFINITIONS_DIR);
                 generateDefaultEntities();
@@ -556,11 +591,41 @@ public class LivelyConfig {
         if (parts.length >= 4 && !parts[3].equals("null")) json.addProperty("particles", parts[3]);
         if (parts.length >= 5 && !parts[4].equals("null")) json.addProperty("activate_sounds", parts[4]);
         if (parts.length >= 6 && !parts[5].equals("null")) json.addProperty("deactivate_sounds", parts[5]);
+        if (parts.length >= 7 && !parts[6].equals("null")) json.addProperty("color", parts[6]);
         return json;
     }
 
+    /** A definition's file: its id with every character a file name can't hold (a regex's) made an underscore. */
     private static File itemDefinitionFile(String id) {
-        return ITEM_DEFINITIONS_DIR.resolve(id.replace(":", "_") + ".json").toFile();
+        return ITEM_DEFINITIONS_DIR.resolve(id.replaceAll("[^A-Za-z0-9_.-]", "_") + ".json").toFile();
+    }
+
+    /** The item lights added since the folder was written (0.11.5), each once; see {@link #ADDED_ITEMS}. */
+    private static void addNewDefaultItems() {
+        try {
+            java.util.Set<String> done = new java.util.LinkedHashSet<>();
+            if (Files.isRegularFile(ADDED_ITEMS_FILE)) {
+                for (String line : Files.readAllLines(ADDED_ITEMS_FILE)) if (!line.isBlank()) done.add(line.trim());
+            }
+            int added = 0;
+            boolean changed = false;
+            for (String entry : ADDED_ITEMS) {
+                String id = entry.substring(0, entry.indexOf('|'));
+                if (!done.add(id)) continue;
+                changed = true;
+                File file = itemDefinitionFile(id);
+                if (file.exists()) continue; // the user's own definition for it
+                JsonObject json = defaultItemJson(entry);
+                if (json == null) continue;
+                writeItemDefinition(json);
+                added++;
+            }
+            if (!changed) return;
+            Files.write(ADDED_ITEMS_FILE, done);
+            if (added > 0) LOGGER.info("Added {} new default item light definitions", added);
+        } catch (Exception e) {
+            LOGGER.warn("Could not add the new default item definitions: {}", e.toString());
+        }
     }
 
     private static void writeItemDefinition(JsonObject json) throws IOException {

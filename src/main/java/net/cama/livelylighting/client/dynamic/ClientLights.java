@@ -71,6 +71,8 @@ public final class ClientLights {
         // a page of the client keys in Embeddium's video settings (0.6.0)
         if (ModList.get().isLoaded("embeddium")) net.cama.livelylighting.client.EmbeddiumOptions.register();
         MinecraftForge.EVENT_BUS.addListener(SpotBeams::render);
+        // a laser's beam and the spot where it lands (0.12.0)
+        MinecraftForge.EVENT_BUS.addListener(Laser::render);
         // a zoomable spot light in hand (the pack's flashlight) is narrowed and widened by the wheel while sneaking (0.11.0)
         ZoomScroll.init();
         LOGGER.info("[LivelyLighting] client module ready ({})", colorful ? "Colorful Lighting draws the light" : "standalone lightmap renderer");
@@ -124,6 +126,20 @@ public final class ClientLights {
                                    net.minecraft.world.level.block.state.BlockState now) {
         if (!ClientLightMode.drawsOwnLight()) return;
         ENGINE.lampChanged(level, pos, was, now);
+    }
+
+    /**
+     * A chunk packet came to this client (0.11.5, the packet listener's {@code handleLevelChunkWithLight} at its head, render
+     * thread only): a ship chunk Valkyrien Skies will hold for a ship not known yet says a ship is on its way.
+     */
+    public static void chunkPacket(ClientLevel level, int chunkX, int chunkZ) {
+        if (level == null || !ClientLightMode.drawsOwnLight()) return;
+        ENGINE.chunkPacket(level, chunkX, chunkZ);
+    }
+
+    /** For tests: the lamps of the world drawn where they were, waiting for the ship that took them (0.11.5). */
+    public static int bridgedShipLamps() {
+        return ENGINE.bridgedLampCount();
     }
 
     /** For tests: what the ship lamp events did and cost ({@link ClientLightEngine#eventStats}). */

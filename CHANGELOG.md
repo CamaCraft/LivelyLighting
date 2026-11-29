@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.12.0 — Unreleased
+
+### Added
+
+- **Lasers** (`"shape": "laser"` in an item definition; `source.LightShape.LASER`, `client.dynamic.Laser`). A laser is a
+  thin beam drawn from the holding hand along where its holder looks, to the first block or body in the way, with a small
+  light where it lands and none along the way. However long the beam is, it costs one small point light and one ray a
+  frame (the game's own, as the crosshair's: Valkyrien Skies' ships stop it too; blocks without a shape, such as grass,
+  and liquids let it through). Blocks stop it up to the definition's `range` (default 128), bodies within 32 blocks. The
+  beam is a hot core and a soft glow in the light's colour, a few pixels wide however near or far. It is added to
+  what is behind it and leaves the framebuffer's alpha as it is. A bright spot marks where it lands. A laser in an item
+  frame points along the frame's facing, turned with its ship; a dropped one shows nothing. The client draws it all: the
+  server module places no light block for a laser and the game's rules count none (`gameplay_light`).
+  - New client keys: `laser_beams` (true), `laser_beam_opacity` (0.85), and `laser_spot_reach` (3 blocks, 0.5 to 8,
+    never more than the definition's level).
+
+## 0.11.5 — Unreleased
+
+### Fixed
+
+- **A glowstone turned into a ship with Valkyrien Skies' ship creator no longer leaves a moment of darkness**
+  (2026-11-29, `client.dynamic.ShipLamps`, `mixin.client.ClientPacketListenerShipChunksMixin`). Valkyrien Skies gives the
+  client world a new ship only at the client's next tick (its client ship world runs the ship packets it received at its
+  tick, and holds the ship's chunk packets until then), while a block change is applied at the next frame. Its ship
+  assembler holds the world's chunk updates on the client until the ship's chunks tick, so the ship was known first; its
+  ship creator (the item that turns the block it is used on into a ship) moves the block as an ordinary change, so the
+  world's glowstone could go up to a tick (50 ms, more on a busy server) before the client knew the ship that took it.
+  No ship stood there, nothing was drawn, and the ground went dark until that tick. A lamp of the world gone to air where
+  no ship is known is now drawn where it was until the ship that took it is known (it then goes on as the ship's lamp,
+  drawn ahead of its chunk where that hasn't come, in the same look) or 75 ms pass, 400 ms when a ship chunk came for a
+  ship the client doesn't know yet (Valkyrien Skies holds those until it knows the ship). A broken lamp with no ship
+  stays lit 75 ms at most, about as long as the world's own light takes to leave the section's mesh; 16 such lamps at
+  most. Nothing is looked up per frame: the wait is checked against the clock, the ships asked at the client's tick and
+  when a ship's chunk comes. `-Dlivelylighting.shipLampBridgeMs=<ms>` sets the wait, `0` draws nothing for such a lamp
+  (the way before).
+
+### Added
+
+- **Item lights for a block of redstone and for fiery metal** (`LivelyConfig`). A block of redstone gives a modest red
+  light (level 7) in the hand, on the ground and worn or carried where Lively Lighting looks; Twilight Forest's fiery
+  sword and pickaxe (9), ingot (8), block (12), armour (6 a piece) and the Hydra's and the Ur-Ghast's drops (6), the
+  pack's generated fiery weapons (`kubejs:fiery_*`, 9) and Umbral Skies' fiery gloves (6) glow orange like hot metal. New
+  default definitions are written once into an existing `item_definitions` folder that has no file for them, and their
+  ids noted in `item_definitions/added-defaults.txt`, so a definition deleted afterwards stays deleted. A default entry
+  may carry a colour; a definition's file name takes an underscore for any character a file name can't hold.
+- **`/ll config` completes as it is typed**: the option (every setting it can change, `client.` and `experimental.` ones
+  included), then the value (`true` and `false` for a switch, the choices of `lighting_mode`, `client.renderer`,
+  `client.falloff` and `client.transmission`, and the value the option holds now, marked "now"). A switch takes `true`
+  or `false` only (anything else was read as false), `float` and `long` settings can be set, and a number must be finite.
+
+### Changed
+
+- The pack's flashlight opens to an 80-degree flood: its definition's zoom runs from 80 degrees and 24 blocks to 12
+  degrees and 90 in 12 steps (60 degrees and 30 blocks to 12 and 90 in 8 before; the definition's own 35 degrees is step
+  8). The zoom itself takes any cone up to 179 degrees; the pack's file is
+  `config/livelylighting/item_definitions/kubejs_flashlight.json`.
+
 ## 0.11.4 — Unreleased
 
 ### Fixed
