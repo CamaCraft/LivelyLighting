@@ -576,9 +576,13 @@ final class ShipLamps {
 
     private static DynamicLight lightOf(ShipRef ship, Lamp lamp, Falloff falloff, boolean ownHue, double scale, float maxReach) {
         Vec3 centre = Vec3.atCenterOf(lamp.pos);
+        final BlockPos at = lamp.pos;
+        final long shipId = ship.id();
         DynamicLight.Mover mover = pt -> {
             Vec3 w = ship.toWorld(centre, pt >= 1.0f ? ShipRef.Pose.TICK : ShipRef.Pose.RENDER);
-            return w == null ? centre : w;
+            if (w == null) return centre;
+            // at the tick, where its way through the blocks is worked out: in the cell its block was written to (0.12.1)
+            return pt >= 1.0f ? ShipBlocks.intoCell(shipId, at, w) : w;
         };
         BlockLightDefs.BlockLightData def = BlockLightDefs.get(lamp.state.getBlock());
         long key = key(ship.id(), lamp.pos);

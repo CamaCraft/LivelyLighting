@@ -1,6 +1,95 @@
 # Changelog
 
-## 0.12.0 — Unreleased
+## 0.12.1 — Unreleased
+
+### Added
+
+- **Lasers reach 1024 blocks and spread with distance** (`client.dynamic.Laser`, `LaserFar`; new client key
+  `laser_divergence`, 1.5 milliradians, 0 to 20, with a slider on the Embeddium page). A laser's default `range` is
+  1024 blocks (it was 128). The game's own ray is cast only as far as this client holds chunks (the columns are looked
+  at along the beam); past them, with Distant Horizons, the beam lands on the terrain Distant Horizons draws there,
+  found by its own raycast over its level-of-detail data (`DhApi.Delayed.terrainRepo.raycast`, DH 3.3, by reflection).
+  That raycast runs on one background thread, one question at a time, at most every other tick per laser and again
+  after a turn of a degree; the answer is a distance along the beam, so a sweep moves the far end smoothly between
+  answers, and a frame never waits (`-Dlivelylighting.laserFar=false` leaves it out; `-Dlivelylighting.laserFarDebug=true` logs what each answer hit). Distant Horizons only knows land this client has held, and its look-up cache keeps what it answered for a column, so the cache is made anew every two seconds: one kept for good went on saying "nothing here" for land explored after it was made. Without Distant Horizons the beam
+  fades out where the held chunks end. Bodies still stop it within 32 blocks. A beam that lands nowhere fades out over
+  its last quarter instead of ending sharp. The beam now spreads as a real one does: it widens with its distance from
+  the hand by `laser_divergence` and dims as it widens (half as bright where it has spread to 0.15 blocks across the
+  middle, about 200 blocks at the default), the spot where it lands grows to the beam's width and dims with it (never
+  under 30%), and near the hand it looks as before. It is drawn in a few pieces cut at 2, 8, 32, 128 and 512 blocks so
+  the width and brightness follow their curves. Other players' beams are drawn when they pass within 512 blocks of the
+  camera (192 before).
+
+- **A light held in the hand sways behind a quick turn and nods with the walk** (`client.dynamic.HandAim`; new client
+  keys `hand_sway`, 0.5, and `hand_bob`, 0.33, both 0 to 1, with sliders on the Embeddium page). A flashlight's or a
+  laser's beam (any spot light held in a hand) trailed the crosshair exactly. Its direction now lags a quick turn by
+  `hand_sway` of the first-person hand's own lag behind the view (vanilla's `xBob`/`yBob`, which follow the view half way
+  a tick: 1 points the beam along the lagged look, 0 keeps it on the crosshair), and nods by `hand_bob` of the view's
+  walking bob (the tilt `GameRenderer.bobView` gives the view from the walk). Both are the viewer's own settings, for
+  their own light and for every other player's they see: another player's look gets the same half-a-tick lag on this
+  client, and their nod comes from their own walk. With the viewer's View Bobbing off, no light nods. Nothing is sent to
+  the server; the server's gameplay light keeps the plain look. A laser's spot trails with its beam. Item frames and
+  dropped lights neither sway nor nod. A few float operations per held light a frame. Measured turning 10 degrees a tick:
+  the beam 9.3 degrees behind the view at 0.5, none at 0; walking, a nod of 0.17 degrees with View Bobbing on, none off.
+- **Lights mounted on Point Blank's guns** (`compat.pointblank`; nothing without Point Blank). An item definition named by a
+  pattern can now carry `nbt` too (`"item_id": "regex:pointblank:.*"` with `"nbt": {...}`; before, `nbt` worked only with
+  an exact id), so one file lights every gun whose attachment list holds a given attachment: a list in `nbt` holds when the
+  stack's list has a matching element (`{"as":[{"id":"pointblank:tactical_light","on":true}]}`). Which pattern definitions
+  can apply to an item is worked out once per item; a stack of any other item costs one map lookup. An attachment whose
+  compound a definition asks for `on` can be switched: with such a gun in the main hand, the swap-hands key (F unless
+  rebound) is taken before Point Blank swallows it (it does nothing with a gun that can't go in the off hand) and sent on a
+  new optional channel, `livelylighting:gun_lights`; the server flips `on` in that attachment's compound on the gun in the
+  player's own hand (three presses at once, then one every four ticks) with a click. Sneaking keeps the plain swap for the
+  guns that can be held in the off hand. The gun's tooltip says whether its light is on and names the key. A laser on a gun
+  aimed down its sights is drawn from just under the middle of the view instead of the hand, easing between the two over
+  four ticks (Point Blank's own aim state for the local player, the gun's `aim` tag for other players). The pack's Point
+  Blank extension `CAMACRAFT_GUN_LIGHTS.zip` (a tactical laser and a tactical light for the underbarrel slot) uses it.
+
+### Fixed
+
+- **A ship's lamp no longer flickers while its ship flies a path** (`client.dynamic.ShipBlocks`, `ShipLamps`).
+  A glowstone on a ship flown at 10 m/s lit the ceiling over it in
+  three ways from tick to tick: as it should, shifted forward, or at a third. The ship's blocks are written into the
+  cells the dynamic lights find their way through (Colorful Lighting's block volume), each at the cells whose centres lie
+  in it, a little widened so a turned wall has no gaps. A ship flown to a path's node at a player's feet has its middle
+  at a whole height, so every block's centre lay on a cell's border: each block was written two cells thick along that
+  axis, and along the flight's axis every second tick (half a block a tick). The lamp's light starts in the cell its
+  centre falls into, and on a border that came down to the last digits of the ship's transform, worked out once for the
+  volume and once for the light: now and then the light started under the doubled deck instead of in its top and went
+  round the deck's edge. A ship standing along the world's axes at its own size (within about 0.15 of a block over its
+  length) is now written as a whole: each block takes the one cell the ship's place gives it, as in the shipyard, with no
+  gap and nothing doubled, and that place keeps its cell while the ship stays within a twentieth of a block of it, so a
+  ship hovering on a border never moves its cells. A lamp's light at the tick is put just inside the cell its block was
+  written to (by a sixty-fourth of a block mostly, a quarter at most), so it starts where its block is. Turned or scaled
+  ships are written as before; stained glass keeps its shares of the cells. Measured on a 3 by 3 deck with a glowstone
+  flown 80 blocks at 10 m/s under a white ceiling, riding on it and looking up: before, the share of the light that
+  reached the ceiling over the lamp was under 0.95 on every tick (0.11 at the least) and 590 of 1,668 frames were more
+  than 10 % off the median, the brightest 11 times it; after, 1.0 on every tick and no frame off by more than 2.6 %
+  (largest change between two frames 0.74 of 255 against 17). Seen from beside the path, 15 frames jumped by more than a
+  quarter of the brightest before and none after. Per tick a few vector operations a ship; writing a ship mapped whole
+  is cheaper than before. `-Dlivelylighting.shipBlocksRigid=false` is the way before.
+- **A laser pointed at the feet is drawn from the hand again** (`client.dynamic.Laser`). The side of the beam's start was
+  taken from the beam across the world's up, which shrinks to nothing looking straight down: from about 89.4 degrees on
+  (and at the game's limit of 90) it fell back to the world's east whichever way the holder faced, so the beam started on
+  the left or behind; just above that it turned with the smallest wobble of the look. The side is now the holder's right
+  as their yaw has it. Looking straight down (pitch 90) the beam started 0.3 and 0.25 of a block to the left facing
+  south and west, and on the right only facing north and east, before; 0.3 to the right at all four after (and at pitch
+  89, which was right before too). `-Dlivelylighting.laserSideFromYaw=false` is the way before.
+- **A dropped torch's light goes with the torch as it is drawn** (`client.dynamic.ClientLightEngine`). Three things
+  kept it from the torch on the screen. Its level rose and fell two levels a tick (`fade_in_rate`, `trail_decay_rate`) and
+  held each step for the whole tick, so a torch dropped or picked up came and went in steps: a fading light is now drawn
+  from the last tick's level to this one's frame by frame (`-Dlivelylighting.frameFades=false` for the way before; every
+  entity light fades so, the held ones too). The light sat still at the item's middle while the item, as the game draws
+  it, rises and sinks a tenth of a block: it bobs with it now (`-Dlivelylighting.itemLightBob=false`). And an entity's
+  light was placed between `xo` and its place, where the game draws it between `xOld` and its place; a move the server
+  sends (a dropped item it puts right where the client's guess of its slide went wrong) sets `xo` ahead and leaves
+  `xOld`, so the light stood at the new place a tick before the item was drawn there, 3.6 blocks off in the test
+  (`-Dlivelylighting.drawnPlace=false`). Measured on a torch sliding fifteen blocks over ice under the camera: the light
+  0.1 block off the drawn torch at most (and 3.6 for a tick where the server put it right) before, 0.000 after; the
+  level's change across a tick's edge 9 to 14 times its change between two frames of a tick while it came up before, 0.9
+  to 1.1 after. A sine and a lerp per light a frame.
+
+## 0.12.0
 
 ### Added
 

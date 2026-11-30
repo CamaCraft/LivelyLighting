@@ -218,6 +218,17 @@ public class LivelyConfig {
         public double laser_beam_opacity = 0.85;
         // How far the light where a laser lands reaches, blocks (0.5 to 8; never more than the definition's level).
         public double laser_spot_reach = 3.0;
+        // How fast a laser's beam spreads, milliradians (0.12.1; 0 to 20, 0 never spreads): the beam widens with its distance
+        // from the hand and dims as it widens, and so does the spot where it lands. Real pointers spread about 1; a little
+        // more reads better at the game's scale. Up close the beam looks the same at any value.
+        public double laser_divergence = 1.5;
+        // A light held in the hand (a flashlight, a laser, any held beam) trails a quick turn, 0 to 1 (0.12.1): the share of
+        // the first-person hand's own lag behind the view the beam takes. 1 points it along the lagged look, 0 keeps it on the
+        // crosshair. This client's setting, for its own light and for every other player's it sees.
+        public double hand_sway = 0.5;
+        // A light held in the hand nods with the walk, 0 to 1 (0.12.1): the share of the view's walking bob its direction
+        // follows. Nothing while this client's own View Bobbing is off, for any player's light.
+        public double hand_bob = 0.33;
         // A server without Lively Lighting (a vanilla server, another pack) says nothing about a mode: on, this client
         // draws the light it can see anyway (its own and other players' held items, burning mobs, ships' lamps), as other
         // dynamic lighting mods do; off, nothing is drawn there. A server with an older Lively Lighting places blocks and

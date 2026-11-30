@@ -55,6 +55,13 @@ and `light_level` (default the block's emission). The default set makes `minecra
 range 32 along its rod. A block in `#livelylighting:headlights` is a headlight with the default cone when it has no definition;
 an item in `#livelylighting:flashlights` a flashlight. An item definition with `"nbt": {"on": true}` applies only to stacks whose
 tag holds those values (a flashlight a script switches on and off by its NBT); one without `nbt` applies to every stack of the item.
+A `regex:` id can carry `nbt` as well (0.12.1): `{"item_id": "regex:pointblank:.*", "nbt": {"as": [{"id": "pointblank:tactical_light",
+"on": true}]}, "light_level": 14, "shape": "spot", "cone_degrees": 30, "range": 48}` lights every Point Blank gun whose attachment list
+holds a tactical light switched on. A list in `nbt` holds when the stack's list has an element holding the values given; an attachment
+nested in another (one in an M16A3 kit) needs a second file with the list one level deeper. On Point Blank's guns (`compat.pointblank`)
+an attachment whose compound a definition asks for `on` is switched by the swap-hands key with the gun in the main hand (sneak for the
+plain swap on a gun that can go in the off hand); the server flips `on` in that compound, so the attachment keeps it when taken off and
+put on again. A laser on a gun aimed down its sights is drawn from just under the middle of the view.
 
 One item can shine in a colour per stack: an item definition with `"color_nbt": "color"` reads its light's colour from that key
 of the stack's tag, as text (`"#00FFAA"`, `"red"`, `"uv"`) or as a number (`0xRRGGBB`). A stack without the key, or with a value
@@ -79,10 +86,13 @@ Mobility's karts carry headlights of their own through Camafy's dynamic light AP
 
 A third shape, `laser` (0.12.0), is a thin beam from the holding hand to whatever its holder points at, with a small light
 where it lands and none along the way. Its cost is one small point light and one ray a frame, however long the beam is.
-`range` is the beam's length (default 128); blocks stop it at any length, bodies within 32 blocks. In an item frame it
+`range` is the beam's length (default 1024 since 0.12.1, 128 before); blocks stop it at any length, bodies within 32
+blocks. The game's ray goes as far as this client holds chunks; past them, with Distant Horizons, the beam lands on the
+terrain Distant Horizons draws there (its own raycast, asked in the background), and without it the beam fades out at the
+held chunks' edge. A beam spreads with its distance from the hand and dims as it widens (`laser_divergence`). In an item frame it
 points along the frame's facing; dropped, it shows nothing. Only the client module draws lasers: the server module and
 `gameplay_light` give a laser no light. Example:
-`{"item_id": "kubejs:laser_pointer", "nbt": {"on": true}, "light_level": 8, "shape": "laser", "range": 128, "color": "#FF2A1E", "color_nbt": "color"}`.
+`{"item_id": "kubejs:laser_pointer", "nbt": {"on": true}, "light_level": 8, "shape": "laser", "range": 1024, "color": "#FF2A1E", "color_nbt": "color"}`.
 
 ## The client module's keys (`client`, read by the client only)
 
@@ -92,6 +102,9 @@ points along the frame's facing; dropped, it shows nothing. Only the client modu
 *   **`shader_max_lights`** (16, at most 64), **`shader_max_distance`** (64): the lights the shaders get per frame, nearest the camera first; every terrain vertex in view evaluates each of them.
 *   **`spot_beams`** (false), **`spot_beam_opacity`** (0.06): a faint additive cone in the air along every spot light, and how visible it is at the light.
 *   **`laser_beams`** (true), **`laser_beam_opacity`** (0.85), **`laser_spot_reach`** (3): whether a laser's beam is drawn in the air (off: only the spot where it lands and its light), how solid it is, and how far the light where it lands reaches (0.5 to 8 blocks, never more than the definition's level).
+*   **`laser_divergence`** (1.5, milliradians, 0 to 20; 0.12.1): how fast a laser's beam spreads. It widens with its distance from the hand and dims as it widens, half as bright where it is 0.15 blocks across the middle (about 200 blocks at the default), and the spot where it lands grows and dims with it. 0 never spreads. Real pointers spread about 1; near the hand the beam looks the same at any value.
+*   **`hand_sway`** (0.5, 0 to 1): a light held in the hand (a flashlight, a laser, any held beam) trails a quick turn by this share of the first-person hand's own lag behind the view (vanilla's `xBob`/`yBob`, which follow the view half way a tick). 1 points the beam along the lagged look, 0 keeps it on the crosshair. Your setting decides it for your own light and for every other player's you see (their look gets the same lag on your client); nothing is sent to the server, and the server's gameplay light keeps the plain look. Item frames and dropped lights don't sway. The laser's spot trails with its beam.
+*   **`hand_bob`** (0.33, 0 to 1): a light held in the hand nods with the walk by this share of the view's walking bob (`GameRenderer.bobView`'s tilt from the walk). Nothing at all while your own View Bobbing option is off, for any player's light. Another player's walk is read from their own walk on your client.
 *   **`transmission`** (`voxel`, `off`): how dynamic light passes through blocks on the shader path (Colorful Lighting 2.9.0): `voxel` propagates each light through a 96-block cube of the blocks round the camera as a placed lamp's light spreads, stopped by walls, tinted by stained glass, round corners, ships' blocks included; `off` lets it through everything, as other dynamic lighting mods do.
 *   **`draw_without_server`** (true): on a server without Lively Lighting this client draws the light it can see.
 *   **`scaled_lamp_max_reach`** (24, 15 to 48): with `lamps_scale_with_ships`, the furthest in blocks an enlarged ship's lamp reaches on the shader renderer (a full-size lamp reaches 15). A lamp reaching past 15 blocks takes one of the 16 light paths of that reach, past 24 one of 4 (Colorful Lighting's slab classes); the lights beyond those shine through walls.

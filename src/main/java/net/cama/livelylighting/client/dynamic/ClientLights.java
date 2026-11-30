@@ -51,7 +51,10 @@ public final class ClientLights {
             EFFECTS.forget();
             StandaloneLights.setActive(false);
             announced = false;
+            LaserFar.clear();
         });
+        // a laser's far answers belong to the level they were asked in
+        MinecraftForge.EVENT_BUS.addListener((ClientPlayerNetworkEvent.Clone e) -> LaserFar.clear());
         if (ModList.get().isLoaded("colorful_lighting")) {
             // what is on the uv_definitions glows under ultraviolet (0.10.0, Colorful Lighting 2.14.0), in every lighting mode
             Fluorescence.init();
@@ -150,6 +153,11 @@ public final class ClientLights {
     /** For tests: the lamps the world gave ships that are drawn ahead of their chunks now. */
     public static int expectedShipLamps() {
         return ENGINE.expectedLampCount();
+    }
+
+    /** For tests: the ships whose blocks are mapped to the light volume as a whole now (0.12.1, {@link ShipBlocks}). */
+    public static int rigidShips() {
+        return ShipBlocks.rigidShips();
     }
 
     /** Before each frame: nothing, unless an event since the last tick named a ship, whose lamps are then given at once. */

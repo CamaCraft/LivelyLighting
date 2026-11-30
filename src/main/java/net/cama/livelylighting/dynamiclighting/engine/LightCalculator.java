@@ -89,10 +89,39 @@ public class LightCalculator {
 
     private record NbtLightData(net.minecraft.nbt.CompoundTag required, LightData data) {}
 
+    /**
+     * Definitions keyed to a stack's tag whose items are named by a pattern (0.12.1: {@code "item_id": "regex:..."} with
+     * {@code "nbt"}), in file order: a light mounted on any of a mod's items, such as an attachment in a gun's attachment list
+     * ({@code {"as":[{"id":"pointblank:tactical_light","on":true}]}}: a list in the file holds when the stack's list has a
+     * matching element). Which of them can apply to an item is found once per item ({@link #regexNbtByItem}).
+     */
+    private static final List<RegexNbtLightData> regexNbtItems = new CopyOnWriteArrayList<>();
+    private static final Map<Item, List<NbtLightData>> regexNbtByItem = new ConcurrentHashMap<>();
+
+    private record RegexNbtLightData(Pattern pattern, net.minecraft.nbt.CompoundTag required, LightData data) {}
+
+    /** Counts the reloads of the definitions (0.12.1), for whoever keeps something derived from them. */
+    private static volatile int definitionsVersion;
+
+    public static int definitionsVersion() {
+        return definitionsVersion;
+    }
+
+    /** The tags every NBT-keyed item definition asks of a stack, exact ids' and patterns' (0.12.1); a copy. */
+    public static List<net.minecraft.nbt.CompoundTag> requiredTags() {
+        List<net.minecraft.nbt.CompoundTag> out = new ArrayList<>();
+        for (List<NbtLightData> defs : nbtItems.values()) for (NbtLightData def : defs) out.add(def.required);
+        for (RegexNbtLightData def : regexNbtItems) out.add(def.required);
+        return out;
+    }
+
     public static void reloadConfig() {
         itemCache.clear();
         itemsById.clear();
         nbtItems.clear();
+        regexNbtItems.clear();
+        regexNbtByItem.clear();
+        definitionsVersion++;
         regexItems.clear();
         entityCache.clear();
         regexEntities.clear();
@@ -182,6 +211,13 @@ public class LightCalculator {
 
                 if (id.startsWith("regex:")) {
                     String patternStr = id.substring(6);
+                    if (json.has("nbt") && json.get("nbt").isJsonObject()) {
+                        // a pattern with a tag (0.12.1): only the stacks of those items whose tag holds these values
+                        net.minecraft.nbt.CompoundTag required = net.minecraft.nbt.TagParser.parseTag(json.get("nbt").toString());
+                        regexNbtItems.add(new RegexNbtLightData(Pattern.compile(patternStr), required, data));
+                        regexNbtByItem.clear();
+                        continue;
+                    }
                     regexItems.add(new RegexLightData(Pattern.compile(patternStr), data));
                 } else {
                     ResourceLocation key = ResourceLocation.parse(id);
@@ -472,7 +508,29 @@ public class LightCalculator {
                 }
             }
         }
+        if (!regexNbtItems.isEmpty()) {
+            net.minecraft.nbt.CompoundTag tag = stack.getTag();
+            if (tag != null) {
+                for (NbtLightData def : regexNbtByItem.computeIfAbsent(stack.getItem(), LightCalculator::regexNbtFor)) {
+                    if (net.minecraft.nbt.NbtUtils.compareNbt(def.required, tag, true)) return zoomed(tinted(def.data, stack), stack);
+                }
+            }
+        }
         return zoomed(tinted(lookupItem(stack.getItem(), config), stack), stack);
+    }
+
+    /** The pattern-named tag definitions that can apply to an item (0.12.1), in file order; an empty list for most items. */
+    private static List<NbtLightData> regexNbtFor(Item item) {
+        ResourceLocation key = ForgeRegistries.ITEMS.getKey(item);
+        if (key == null) return List.of();
+        String id = key.toString();
+        List<NbtLightData> out = null;
+        for (RegexNbtLightData def : regexNbtItems) {
+            if (!def.pattern.matcher(id).matches()) continue;
+            if (out == null) out = new ArrayList<>();
+            out.add(new NbtLightData(def.required, def.data));
+        }
+        return out == null ? List.of() : List.copyOf(out);
     }
 
     /** A definition at the zoom step a stack's tag holds (0.11.0); as it is without a zoom or without the tag. */

@@ -29,6 +29,6 @@ public enum LightShape {
     public static final float INNER_SHARE = 0.6f;
     /** Default reach in blocks: a point light's is its level; a spot light's beam is longer. */
     public static final float DEFAULT_SPOT_RANGE = 32f;
-    /** Default length of a laser's beam in blocks. */
-    public static final float DEFAULT_LASER_RANGE = 128f;
+    /** Default length of a laser's beam in blocks (128 before 0.12.1). */
+    public static final float DEFAULT_LASER_RANGE = 1024f;
 }

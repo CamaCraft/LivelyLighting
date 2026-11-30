@@ -84,7 +84,116 @@ final class ShipBlocks {
         return r;
     }
 
-    private record Snap(ShipRef ship, AABB box, boolean aligned, double scale) {}
+    private record Snap(ShipRef ship, AABB box, boolean aligned, double scale, @org.jetbrains.annotations.Nullable Rigid rigid) {}
+
+    /**
+     * Switch (0.12.1): {@code -Dlivelylighting.shipBlocksRigid=false} writes the blocks of a ship standing along the world's
+     * axes as every ship's, at the cells whose centres lie in them (widened). Read every tick, so it can be changed while the
+     * game runs.
+     */
+    private static boolean rigidOn() {
+        return !"false".equalsIgnoreCase(System.getProperty("livelylighting.shipBlocksRigid", "true"));
+    }
+
+    /**
+     * A ship at its own size standing along the world's axes (0.12.1), mapped to the volume's cells as a whole: each world
+     * axis takes one of the ship's axes ({@code from}, with {@code sign}), and the ship's block {@code ref} lies in the world
+     * cell {@code base}. Every block then takes exactly one cell, as in the shipyard: no gap, nothing doubled.
+     *
+     * <p>Until then such a ship's blocks were written at the cells whose centres lie in them, a little widened. A ship whose
+     * blocks' centres lie on the cells' borders (a ship flown to a node at a player's feet: its middle at a whole height) had
+     * every block written two cells thick along each such axis, and its lamp, written at the cell its centre fell into, sat
+     * one way or the other of the border by the last digits of its transform. The light's own cell, worked out elsewhere
+     * from the same place, fell on the other side now and then: under the doubled deck instead of in its top, so the light
+     * went round the deck's edge and the ceiling it lit went to a third for that tick. Under a ship flying a path that came
+     * and went from tick to tick, the flicker seen on a moving ship's lamp.
+     *
+     * <p>The cell {@code base} keeps to the cell it had while the ship stays within a twentieth of a block of it, so the hover
+     * of a ship held on a border never moves its cells; {@link #intoCell} puts the lamp's own light in the cell the lamp was
+     * written to, so the light starts where its block is.
+     */
+    record Rigid(int[] from, int[] sign, int[] ref, int[] base) {
+        int cell(BlockPos pos, int axis) {
+            int a = from[axis];
+            int c = a == 0 ? pos.getX() : a == 1 ? pos.getY() : pos.getZ();
+            return base[axis] + sign[axis] * (c - ref[a]);
+        }
+    }
+
+    /** How far a block of a ship mapped as a whole may lie from its cell's place, in blocks: past it, the ship is turned. */
+    private static final double RIGID_ENTER = 0.15, RIGID_LEAVE = 0.25;
+    /** How far past its cell a ship's reference block may go before its cell changes (blocks). */
+    private static final double RIGID_HOLD = 0.05;
+    /** The latest map of each ship mapped as a whole, for the lamps' light (read on any thread). */
+    private static volatile Map<Long, Rigid> rigids = Collections.emptyMap();
+
+    /**
+     * A lamp's light at the tick (0.12.1): within a quarter of a block of the cell the ship's map gives its block, it is put
+     * just inside that cell, so the light's way through the blocks starts in the lamp's own cell. Moves it at most a quarter
+     * of a block, mostly by a sixty-fourth; {@code w} itself when nothing is to be done.
+     */
+    static Vec3 intoCell(long shipId, BlockPos lamp, Vec3 w) {
+        Map<Long, Rigid> all = rigids;
+        if (all.isEmpty()) return w;
+        Rigid r = all.get(shipId);
+        if (r == null) return w;
+        double x = inside(w.x, r.cell(lamp, 0)), y = inside(w.y, r.cell(lamp, 1)), z = inside(w.z, r.cell(lamp, 2));
+        return x == w.x && y == w.y && z == w.z ? w : new Vec3(x, y, z);
+    }
+
+    private static final double INSIDE = 1.0 / 64.0;
+
+    private static double inside(double v, int cell) {
+        if (v >= cell + INSIDE && v <= cell + 1 - INSIDE) return v;
+        if (v < cell - 0.25 || v > cell + 1.25) return v;
+        return Math.max(cell + INSIDE, Math.min(cell + 1 - INSIDE, v));
+    }
+
+    /** For tests: the ships mapped to the volume as a whole now. */
+    static int rigidShips() {
+        return rigids.size();
+    }
+
+    /**
+     * The map of a ship as a whole this tick, or null when it is turned or scaled: its axes along the world's within
+     * {@link #RIGID_ENTER} of a block over its size ({@link #RIGID_LEAVE} once mapped), its reference block's cell held as
+     * {@link #RIGID_HOLD} allows.
+     */
+    @org.jetbrains.annotations.Nullable
+    private static Rigid rigidOf(ShipRef ship, @org.jetbrains.annotations.Nullable Rigid was) {
+        if (Math.abs(ship.scale() - 1.0) > 1.0e-3) return null;
+        net.minecraft.world.level.levelgen.structure.BoundingBox bounds = ship.shipyardBlocks();
+        if (bounds == null) return null;
+        int[] ref = {(bounds.minX() + bounds.maxX()) >> 1, (bounds.minY() + bounds.maxY()) >> 1, (bounds.minZ() + bounds.maxZ()) >> 1};
+        double extent = 0.5 * Math.max(bounds.getXSpan(), Math.max(bounds.getYSpan(), bounds.getZSpan())) + 0.5;
+        Vec3 centre = Vec3.atCenterOf(new BlockPos(ref[0], ref[1], ref[2]));
+        Vec3 c0 = ship.toWorld(centre);
+        if (c0 == null) return null;
+        int[] from = {-1, -1, -1}, sign = new int[3];
+        double worst = 0;
+        Vec3[] axes = {new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1)};
+        for (int a = 0; a < 3; a++) {
+            Vec3 s = ship.dirToWorld(axes[a]);
+            if (s == null) return null;
+            double[] v = {s.x, s.y, s.z};
+            int k = Math.abs(v[0]) >= Math.abs(v[1]) && Math.abs(v[0]) >= Math.abs(v[2]) ? 0 : Math.abs(v[1]) >= Math.abs(v[2]) ? 1 : 2;
+            if (from[k] >= 0) return null;
+            from[k] = a;
+            sign[k] = v[k] < 0 ? -1 : 1;
+            // how far the block at the ship's far end lies from where the whole-ship map puts it
+            double off = Math.sqrt(Math.max(0.0, 1.0 - v[k] * v[k])) + Math.abs(1.0 - Math.abs(v[k]));
+            worst = Math.max(worst, off * extent);
+        }
+        if (worst > (was != null ? RIGID_LEAVE : RIGID_ENTER)) return null;
+        double[] c = {c0.x, c0.y, c0.z};
+        int[] base = new int[3];
+        for (int w = 0; w < 3; w++) {
+            int held = was != null && java.util.Arrays.equals(was.from, from) && java.util.Arrays.equals(was.sign, sign)
+                    ? was.base[w] + was.sign[w] * (ref[from[w]] - was.ref[from[w]]) : Integer.MIN_VALUE;
+            base[w] = held != Integer.MIN_VALUE && c[w] >= held - RIGID_HOLD && c[w] <= held + 1 + RIGID_HOLD ? held : (int) Math.floor(c[w]);
+        }
+        return new Rigid(from, sign, ref, base);
+    }
 
     private static volatile List<Snap> snapshot = Collections.emptyList();
     /** The ships the last fill found a block that tints light on (the worker's answer, read on the client tick). */
@@ -112,6 +221,7 @@ final class ShipBlocks {
         asked.clear();
         snapshot = Collections.emptyList();
         tinting = Collections.emptySet();
+        rigids = Collections.emptyMap();
     }
 
     /** How often a moving ship's glass may ask for the volume: the light paths' own update interval. */
@@ -124,6 +234,7 @@ final class ShipBlocks {
         ticks++;
         if (!Ships.available()) {
             if (!snapshot.isEmpty()) snapshot = Collections.emptyList();
+            if (!rigids.isEmpty()) rigids = Collections.emptyMap();
             return;
         }
         Vec3 camera = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
@@ -132,13 +243,19 @@ final class ShipBlocks {
         Set<Long> glass = GLASS_REBUILDS && !lights.isEmpty() ? tinting : Collections.emptySet();
         Map<Long, double[]> poses = new HashMap<>();
         List<Snap> out = new ArrayList<>();
+        boolean rigidOn = rigidOn();
+        Map<Long, Rigid> wasRigid = rigids;
+        Map<Long, Rigid> nowRigid = new HashMap<>();
         Ships.forEachLoaded(level, ship -> {
             if (!ship.isLoaded()) return;
             AABB box = ship.worldAabb();
             if (box == null) return;
             Vec3 up = ship.dirToWorld(new Vec3(0, 1, 0)), east = ship.dirToWorld(new Vec3(1, 0, 0));
             boolean aligned = up != null && east != null && Math.abs(up.y) > 0.999 && (Math.abs(east.x) > 0.999 || Math.abs(east.z) > 0.999);
-            out.add(new Snap(ship, box, aligned, ship.scale()));
+            // a ship near the camera standing along the world's axes is mapped to the cells as a whole (0.12.1)
+            Rigid rigid = rigidOn && box.intersects(near) ? rigidOf(ship, wasRigid.get(ship.id())) : null;
+            if (rigid != null) nowRigid.put(ship.id(), rigid);
+            out.add(new Snap(ship, box, aligned, ship.scale(), rigid));
             if (up == null || east == null || !box.intersects(near)) return;
             // a ship lit by a lamp of the world (0.9.0) counts as one with lamps: its hull's shadow in that light moves with it
             boolean lamp = LAMP_REBUILDS && (lamps.hasLamps(ship.id()) || worldLamps.lights(ship.id()));
@@ -163,6 +280,7 @@ final class ShipBlocks {
             if (tints && (went > GLASS_MOVED || turned > GLASS_TURNED)) crept[0] = true;
         });
         snapshot = out;
+        rigids = nowRigid.isEmpty() ? Collections.emptyMap() : nowRigid;
         asked.keySet().retainAll(poses.keySet());
         if (moved[0] && ticks - lastAsk >= ASK_TICKS || crept[0] && ticks - lastAsk >= glassAskTicks) {
             lastAsk = ticks;
@@ -197,7 +315,7 @@ final class ShipBlocks {
             if (budget[0] <= 0) break;
             if (!s.box.intersects(cube)) continue;
             if (!CENTRE_SAMPLED) fillCells(s.ship, !s.aligned || Math.abs(s.scale - 1.0) > 0.01, budget, out);
-            else if (fillSampled(level, s.ship, budget, out)) found.add(s.ship.id());
+            else if (fillSampled(level, s.ship, s.rigid, budget, out)) found.add(s.ship.id());
         }
         tinting = found;
     }
@@ -224,7 +342,7 @@ final class ShipBlocks {
      * cell for a turned one). The ship's axes in the world are taken once from its first block (the map is linear), so a block
      * costs no transform of its own. True when the ship has a block that tints light.
      */
-    private static boolean fillSampled(ClientLevel level, ShipRef ship, int[] budget, Writer out) {
+    private static boolean fillSampled(ClientLevel level, ShipRef ship, @org.jetbrains.annotations.Nullable Rigid rigid, int[] budget, Writer out) {
         // 0..2 the first block's centre in the world, 3..11 the world's step per block along the ship's x, y and z,
         // 12..14 one over each step's length squared, 15..17 how far a cell's centre may lie from the block's along each
         // of the ship's axes, in blocks of the ship, 18..20 the reach of a block along the world's axes,
@@ -277,6 +395,12 @@ final class ShipBlocks {
             double wx = m[0] + bx * m[3] + by * m[6] + bz * m[9];
             double wy = m[1] + bx * m[4] + by * m[7] + bz * m[10];
             double wz = m[2] + bx * m[5] + by * m[8] + bz * m[11];
+            // a ship standing along the world's axes (0.12.1): a lamp and a block that stops light take the one cell the
+            // ship's map gives them; glass below still goes by the share of each cell it takes up
+            if (rigid != null && (state.getLightEmission() > 0 || !shares || state.isSolidRender(level, pos))) {
+                out.set(rigid.cell(pos, 0), rigid.cell(pos, 1), rigid.cell(pos, 2), state, pos);
+                return;
+            }
             if (state.getLightEmission() > 0) {
                 // a lamp: where its light starts, and nowhere beside it
                 out.set((int) Math.floor(wx), (int) Math.floor(wy), (int) Math.floor(wz), state, pos);

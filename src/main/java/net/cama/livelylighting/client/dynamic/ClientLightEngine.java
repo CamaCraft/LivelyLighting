@@ -97,6 +97,8 @@ public final class ClientLightEngine {
     private static final class Look {
         /** The look at the tick before and at this tick, as the game gives it whole (a gravity mod's turn included). */
         Vec3 v0, v1;
+        /** The look lagged half way a tick behind (0.12.1, a hand's sway, {@link HandAim}), the tick before and this tick. */
+        Vec3 lag0, lag1;
         long seen;
     }
 
@@ -258,6 +260,9 @@ public final class ClientLightEngine {
         LivelyConfig config = LivelyConfig.get();
         tick = level.getGameTime();
         ticks++;
+        itemBob = !"false".equalsIgnoreCase(System.getProperty("livelylighting.itemLightBob", "true"));
+        drawnPlace = !"false".equalsIgnoreCase(System.getProperty("livelylighting.drawnPlace", "true"));
+        frameFades = !"false".equalsIgnoreCase(System.getProperty("livelylighting.frameFades", "true"));
         List<DynamicLight> out = new ArrayList<>();
         if (!config.enable) {
             fades.clear();
@@ -658,6 +663,7 @@ public final class ClientLightEngine {
         boolean smoothing = config.smoothing && (config.smoothing_all_entities || entity instanceof Player);
         float wanted = data.level;
         float level;
+        float before = Float.NaN;
         Fade fade = fades.get(key);
         if (!smoothing) {
             level = wanted;
@@ -669,10 +675,13 @@ public final class ClientLightEngine {
             fade.lastSeen = tick;
             fade.established = fade.held = wanted;
         } else {
-            if (fade == null) {
+            boolean fresh = fade == null;
+            if (fresh) {
                 if (wanted <= 0) return false;
                 fades.put(key, fade = new Fade());
             }
+            // the level shown at the last tick, to be drawn from through the frames up to this one (0.12.1)
+            before = fresh ? 0f : fade.held;
             fade.lastSeen = tick;
             int fadeIn = Math.max(1, config.fade_in_rate), decay = Math.max(1, config.trail_decay_rate);
             if (wanted > 0) {
@@ -689,6 +698,15 @@ public final class ClientLightEngine {
             level = fade.held;
         }
         if (level <= 0) return false;
+        // a fade drawn between the ticks (0.12.1): from the level shown at the last tick to this tick's, frame by frame; it
+        // stepped two levels a tick (fade_in_rate, trail_decay_rate) and a dropped torch's light came and went in steps
+        DynamicLight.FrameLevel fadeFrames = null;
+        float reachLevel = level;
+        if (frameFades && !Float.isNaN(before) && before != level) {
+            final float from = before, to = level;
+            fadeFrames = pt -> pt >= 1.0f ? to : from + (to - from) * Math.max(0f, pt);
+            reachLevel = Math.max(from, to);
+        }
         // the light sits at the eye (a dropped item at its centre), where the server module anchors it, and goes with
         // the entity through the frame; a shipyard resident (an item frame on a ship) at its place in the world
         ShipRef ship = Ships.available() ? Ships.managing(entity) : null;
@@ -728,12 +746,23 @@ public final class ClientLightEngine {
                 return d == null ? local : d;
             };
         } else if (shape == LightShape.SPOT || shape == LightShape.LASER) {
+            // a light in the hand trails a quick turn and nods with the walk (0.12.1), by the viewer's own settings
+            boolean hand = HandAim.inHand(entity, slot);
+            final float sway = hand ? (float) Math.max(0.0, Math.min(1.0, config.client.hand_sway)) : 0f;
+            final float bob = hand ? (float) Math.max(0.0, Math.min(1.0, config.client.hand_bob)) : 0f;
             if (entity instanceof LivingEntity && !(entity instanceof net.minecraft.client.player.LocalPlayer)) {
                 // another body: between the looks this engine saw at its last two ticks (the local player's own beam
                 // follows the mouse through the frame, as the game's view of it does)
                 final Look look = lookOf(entity);
-                final Vec3 v0 = look.v0, v1 = look.v1;
-                direction = pt -> pt >= 1.0f ? v1 : between(v0, v1, pt);
+                final Vec3 v0 = look.v0, v1 = look.v1, l0 = look.lag0, l1 = look.lag1;
+                if (sway > 0f || bob > 0f) {
+                    direction = pt -> pt >= 1.0f ? HandAim.remote(entity, v1, l1, 1.0f, sway, bob)
+                            : HandAim.remote(entity, between(v0, v1, pt), between(l0, l1, pt), pt, sway, bob);
+                } else {
+                    direction = pt -> pt >= 1.0f ? v1 : between(v0, v1, pt);
+                }
+            } else if (entity instanceof net.minecraft.client.player.LocalPlayer local && (sway > 0f || bob > 0f)) {
+                direction = pt -> HandAim.local(local, Math.min(1.0f, pt), sway, bob);
             } else {
                 direction = pt -> entity instanceof LivingEntity ? entity.getViewVector(pt) : entity.getLookAngle();
             }
@@ -752,7 +781,7 @@ public final class ClientLightEngine {
         }
         // the reach follows the faded level for a point (the wanted level is 0 while a light fades out); a spot keeps its range
         float range = dataRange > 0 ? dataRange : shape == LightShape.SPOT ? LightShape.DEFAULT_SPOT_RANGE
-                : shape == LightShape.LASER ? LightShape.DEFAULT_LASER_RANGE : level;
+                : shape == LightShape.LASER ? LightShape.DEFAULT_LASER_RANGE : reachLevel;
         // a lit frame on a ship drawn at another size is one of its lamps: its reach goes with the ship's scale (0.6.8)
         float stretch = 1f;
         if (ship != null && entity instanceof ItemFrame) {
@@ -792,7 +821,7 @@ public final class ClientLightEngine {
         float spill = headlight && !absorbs ? Math.min(Math.max(0, Math.min(15, config.client.headlight_spill)), level) : 0f;
         if (spill > 0f) holderGlow = spill;
         out.add(new DynamicLight(key, kind, mover, direction, level, rgb, shape, cone, Math.max(stretch < 1f ? 0.5f : 1f, range), falloff,
-                holderGlow > 0f ? entity.getId() : -1, holderGlow, null, stretch));
+                holderGlow > 0f ? entity.getId() : -1, holderGlow, stretch == 1f ? fadeFrames : null, stretch));
         if (spill > 0f) {
             // a level lost over less than a block: bright at the frame, gone a few blocks on (0.7.2: it reached as far as its level)
             float reach = (float) Math.max(0.5, Math.min(spill, config.client.headlight_spill_reach));
@@ -810,12 +839,18 @@ public final class ClientLightEngine {
         Look look = looks.get(entity.getId());
         if (look == null) {
             looks.put(entity.getId(), look = new Look());
-            look.v0 = look.v1 = now;
+            look.v0 = look.v1 = look.lag0 = look.lag1 = now;
             look.seen = ticks;
         } else if (look.seen != ticks) {
             // a carrier not seen last tick starts again from where it looks now
-            look.v0 = look.seen == ticks - 1 ? look.v1 : now;
+            boolean kept = look.seen == ticks - 1;
+            look.v0 = kept ? look.v1 : now;
             look.v1 = now;
+            // the lagged look follows half way a tick, as the local player's hand does (xBob, yBob)
+            look.lag0 = kept ? look.lag1 : now;
+            Vec3 lag = kept ? look.lag1.add(now.subtract(look.lag1).scale(0.5)) : now;
+            double len = lag.length();
+            look.lag1 = len < 1.0e-6 ? now : lag.scale(1.0 / len);
             look.seen = ticks;
         }
         return look;
@@ -846,7 +881,27 @@ public final class ClientLightEngine {
     private final Map<Long, Integer> colours = new HashMap<>();
 
     private static Vec3 eye(Entity entity, float pt) {
-        Vec3 p = pt >= 1.0f ? entity.position() : entity.getPosition(pt);
-        return entity instanceof ItemEntity ? p.add(0, 0.25, 0) : p.add(0, entity.getEyeHeight(), 0);
+        // between the places the game draws the entity between (0.12.1): xOld, as the level renderer does, not xo, which a
+        // move the server sends sets ahead, so a dropped item put right by the server lit its new place a tick before it was
+        // drawn there
+        Vec3 p = pt >= 1.0f ? entity.position() : !drawnPlace ? entity.getPosition(pt)
+                : new Vec3(net.minecraft.util.Mth.lerp(pt, entity.xOld, entity.getX()), net.minecraft.util.Mth.lerp(pt, entity.yOld, entity.getY()),
+                net.minecraft.util.Mth.lerp(pt, entity.zOld, entity.getZ()));
+        if (entity instanceof ItemEntity item) {
+            // a dropped item's light bobs with the item as it is drawn (0.12.1, ItemEntityRenderer's bob): it sat still at the
+            // item's centre while the item rose and sank a tenth of a block either way
+            double bob = itemBob ? Math.sin((item.getAge() + Math.min(1.0f, pt)) / 10.0 + item.bobOffs) * 0.1 : 0.0;
+            return p.add(0, 0.25 + bob, 0);
+        }
+        return p.add(0, entity.getEyeHeight(), 0);
     }
+
+    /**
+     * Switches (0.12.1), read once a tick: {@code -Dlivelylighting.itemLightBob=false} keeps a dropped item's light at its
+     * centre as before; {@code -Dlivelylighting.frameFades=false} steps a fading light's level once a tick as before.
+     */
+    private static volatile boolean itemBob = true;
+    /** Switch (0.12.1): {@code -Dlivelylighting.drawnPlace=false} interpolates an entity's light from {@code xo} as before. */
+    private static volatile boolean drawnPlace = true;
+    private static boolean frameFades = true;
 }
