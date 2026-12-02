@@ -61,7 +61,11 @@ holds a tactical light switched on. A list in `nbt` holds when the stack's list 
 nested in another (one in an M16A3 kit) needs a second file with the list one level deeper. On Point Blank's guns (`compat.pointblank`)
 an attachment whose compound a definition asks for `on` is switched by the swap-hands key with the gun in the main hand (sneak for the
 plain swap on a gun that can go in the off hand); the server flips `on` in that compound, so the attachment keeps it when taken off and
-put on again. A laser on a gun aimed down its sights is drawn from just under the middle of the view.
+put on again. A gun's laser or light starts at the attachment under the barrel (0.12.3), where Point Blank draws it: at the hip, aimed
+down the sights, swaying, recoiling and reloading with the gun, in first person and on other players; the bone of the attachment's
+model named `emitter`, `lens` or `head` is its lens (the pack's tactical laser and light). A light on a gun shines from there too, or
+from the eye while the attachment sits inside a block. Before the gun is first drawn the laser starts at the hip, aimed just under the
+middle of the view.
 
 One item can shine in a colour per stack: an item definition with `"color_nbt": "color"` reads its light's colour from that key
 of the stack's tag, as text (`"#00FFAA"`, `"red"`, `"uv"`) or as a number (`0xRRGGBB`). A stack without the key, or with a value
@@ -86,11 +90,18 @@ Mobility's karts carry headlights of their own through Camafy's dynamic light AP
 
 A third shape, `laser` (0.12.0), is a thin beam from the holding hand to whatever its holder points at, with a small light
 where it lands and none along the way. Its cost is one small point light and one ray a frame, however long the beam is.
-`range` is the beam's length (default 1024 since 0.12.1, 128 before); blocks stop it at any length, bodies within 32
-blocks. The game's ray goes as far as this client holds chunks; past them, with Distant Horizons, the beam lands on the
+`range` is the beam's length (default 1024 since 0.12.1, 128 before); blocks and bodies stop it at any length (bodies
+within 32 blocks before 0.12.2). It passes glass, stained glass, tinted glass and their panes, as the game's ray does:
+past stained glass and Colorful Lighting's other filters it takes the glass's colour (the glass's light times its own; a
+dim beam of the glass's colour where little of its own gets through), past tinted glass it keeps its colour and 40 percent
+of its light per block, and the spot where it lands and that spot's light follow; it is drawn half before the translucent
+blocks and half after, so it shows behind glass too (0.12.2). A laser whose holder this client can't see (past the
+server's entity range) is drawn from what the server tells (`far_lasers`, 0.12.2). The game's ray goes as far as this client holds chunks; past them, with Distant Horizons, the beam lands on the
 terrain Distant Horizons draws there (its own raycast, asked in the background), and without it the beam fades out at the
 held chunks' edge. A beam spreads with its distance from the hand and dims as it widens (`laser_divergence`). In an item frame it
-points along the frame's facing; dropped, it shows nothing. Only the client module draws lasers: the server module and
+points along the frame's facing; dropped, it shows nothing. The beam starts at the lens of the item as it is drawn in the
+hand (0.12.2: the middle of the front of the model, which points along -z; in first person where the hand is drawn on the
+screen), and an armor stand's points the way its item does (its arm's pose, its turn, a ship's). Only the client module draws lasers: the server module and
 `gameplay_light` give a laser no light. Example:
 `{"item_id": "kubejs:laser_pointer", "nbt": {"on": true}, "light_level": 8, "shape": "laser", "range": 1024, "color": "#FF2A1E", "color_nbt": "color"}`.
 
@@ -105,6 +116,7 @@ points along the frame's facing; dropped, it shows nothing. Only the client modu
 *   **`laser_divergence`** (1.5, milliradians, 0 to 20; 0.12.1): how fast a laser's beam spreads. It widens with its distance from the hand and dims as it widens, half as bright where it is 0.15 blocks across the middle (about 200 blocks at the default), and the spot where it lands grows and dims with it. 0 never spreads. Real pointers spread about 1; near the hand the beam looks the same at any value.
 *   **`hand_sway`** (0.5, 0 to 1): a light held in the hand (a flashlight, a laser, any held beam) trails a quick turn by this share of the first-person hand's own lag behind the view (vanilla's `xBob`/`yBob`, which follow the view half way a tick). 1 points the beam along the lagged look, 0 keeps it on the crosshair. Your setting decides it for your own light and for every other player's you see (their look gets the same lag on your client); nothing is sent to the server, and the server's gameplay light keeps the plain look. Item frames and dropped lights don't sway. The laser's spot trails with its beam.
 *   **`hand_bob`** (0.33, 0 to 1): a light held in the hand nods with the walk by this share of the view's walking bob (`GameRenderer.bobView`'s tilt from the walk). Nothing at all while your own View Bobbing option is off, for any player's light. Another player's walk is read from their own walk on your client.
+*   **`far_laser_beams`** (true; 0.12.2): draws the lasers the server tells of whose holders this client can't see (`far_lasers`).
 *   **`transmission`** (`voxel`, `off`): how dynamic light passes through blocks on the shader path (Colorful Lighting 2.9.0): `voxel` propagates each light through a 96-block cube of the blocks round the camera as a placed lamp's light spreads, stopped by walls, tinted by stained glass, round corners, ships' blocks included; `off` lets it through everything, as other dynamic lighting mods do.
 *   **`draw_without_server`** (true): on a server without Lively Lighting this client draws the light it can see.
 *   **`scaled_lamp_max_reach`** (24, 15 to 48): with `lamps_scale_with_ships`, the furthest in blocks an enlarged ship's lamp reaches on the shader renderer (a full-size lamp reaches 15). A lamp reaching past 15 blocks takes one of the 16 light paths of that reach, past 24 one of 4 (Colorful Lighting's slab classes); the lights beyond those shine through walls.
@@ -237,6 +249,10 @@ This structure allows for easy management of custom light sources without clutte
 *   **`max_ignitions_per_tick`** (Integer): At most this many lights may switch on per run, so arriving in a place with dozens of lights doesn't place all their blocks in one tick (0 = no limit; players, TNT and creepers never wait). Default: `10`.
 *   **`distance_lod`** (Boolean), **`lod_start_distance`** (32), **`lod_distance_step`** (16), **`lod_max_interval`** (8): a lit mob farther than the start distance from every player updates its light less often, one run more per step, up to the cap; its light block stays put meanwhile. Players, TNT, creepers and lights on ships always run at full rate. Default: `true`.
 *   **`light_cull_distance`** (Integer): Mob lights farther than this from every player are dropped and come back on approach (0 = off; keep it well above the LOD distances). Default: `0`.
+*   **`far_lasers`** (Boolean, 0.12.2): Tells each player with the mod of the lit lasers whose holders their client can't see (past the server's entity range), so a beam pointed across the land shows to whoever it passes. Held by players, and by armor stands, mobs and NPCs seen taking one into a hand. A vanished player's laser is told to nobody who can't see them. Default: `true`.
+*   **`far_laser_interval`** (Integer, 1 to 40): How often the server tells, in ticks; the client moves each far beam evenly between two messages. A holder that hasn't moved or turned is told again only every 100 ticks. Default: `5`.
+*   **`far_lasers_per_player`** (Integer, 0 to 64): The most far lasers one player is told of, nearest first. Default: `16`.
+*   **`far_laser_view`** (Integer, 16 to 2048): A far laser is told to a player whose eye is within this many blocks of its beam. Default: `512`.
 
 ### Experimental Settings
 

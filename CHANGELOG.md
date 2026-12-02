@@ -1,6 +1,126 @@
 # Changelog
 
-## 0.12.1 — Unreleased
+## 0.12.3 — Unreleased
+
+### Changed
+
+- **A Point Blank gun's laser starts under its barrel** (`compat.pointblank.GunPoses`, `GunBones`; mixin
+  `client.PointBlankGunBonesMixin`, a `@Pseudo` `@Inject` at the head of Point Blank's `GunItemRenderer.renderCubesOfBone`, reading
+  the pose and changing nothing). The beam started at a fixed place at the hip (and, aimed, just under the middle of the view), as
+  Point Blank draws its guns with its own animated renderer, which the vanilla hand pose (`HeldPoses`, 0.12.2) doesn't see. Now the
+  pose Point Blank draws the laser attachment's lens bone with (`emitter`, `lens` or `head`, the middle of its front) is caught each
+  frame and the beam starts there: under the barrel at the hip and aimed, swaying, recoiling and reloading with the gun, in first person
+  (the attachment's place on the screen kept, and the beam started on the ray to it at most a block from the eyes: Point Blank
+  draws a first-person gun large and 3.3 blocks deep at the hand's field of view, so its depth is no place in the world) and on
+  other players' guns (the attachment's place in the world, refused beyond 3 blocks from the holder's eyes). A held item's catch
+  now takes the model-view matrix into account as the shader does (the identity where the game draws held items itself). The beam still lands where the
+  holder looks. A light on a gun (the tactical light) shines from the same place, from the eye while it sits inside a block (a wall
+  the holder stands against). Until the gun is first drawn, or with `-Dlivelylighting.laserFromItem=false`, the old places stay.
+  Cost: one name comparison for each bone Point Blank draws while anyone nearby carries a gun light; the catch itself only for the
+  attachment's lens bone, without allocation. Builds against stubs of GeckoLib's four model types (`src/pbstubs`, never packaged),
+  nothing of Point Blank (All Rights Reserved; its classes by reflection). Harness `pb_gun_lights` (beam start against the attachment
+  as drawn and against Point Blank's own muzzle, at the hip, aimed and in third person).
+
+## 0.12.2
+
+### Fixed
+
+- **Vanilla Backport's copper lanterns hang from the belt** again: the pack's copper is Vanilla Backport's since its
+  Caverns and Chasms copper was retired, and its eight `minecraft:*copper_lantern` items (plain, exposed, weathered,
+  oxidized, and each waxed) were missing from `#livelylighting:belt_lanterns`. They are in the tag now, as optional
+  entries, beside Caverns and Chasms' (harness `ll_belt`).
+
+### Added (what a laser meets, and who sees it)
+
+- **Stained glass colours a laser, tinted glass dims it** (`client.dynamic.LaserFilters`, `Laser`). The game's ray lets a
+  beam through every block without a visual shape (glass, stained glass, tinted glass and their panes), so a beam already
+  passed them, unchanged. Past a block Colorful Lighting filters light through (every stained glass and pane, and what a
+  pack adds to its `light/filters.json`; without Colorful Lighting, stained glass by its dye, as a beacon's beam), the beam
+  takes the light the glass leaves of it: the glass's colour times the beam's, and where that is less than a third of the
+  beam's light (a red pointer through blue glass, which would go dark) a dim beam of the glass's own colour, so the change
+  shows. Colorful Lighting's absorption dims it as it dims a lamp's light; gray and black glass dim it. Tinted glass is dark
+  clear glass: the beam keeps its colour and 40 percent of its light per block. The spot where it lands and that spot's
+  light take the colour and the dimming too, and a faint glint marks where the beam meets each pane. Liquids are left as
+  they were. The look for such blocks runs once a tick per laser, chunk section by chunk section, and goes into a section
+  only where its palette holds such a block (in the world, and in each Valkyrien Skies ship in the way): 17 to 26
+  microseconds for a beam to a wall through glass, 10 to 15 for a beam over open land to the edge of the held chunks
+  (harness `ll_beams`, two runs).
+- **A beam is drawn behind glass**: half of it before the translucent blocks, half after (it was all after). Glass writes
+  the depth it is drawn at, so a beam was hidden behind every pane and its new colour past stained glass showed only from
+  the far side. A beam with nothing in front of it is as bright as before; behind glass it shows at half strength through
+  the glass's own tint, under water through the water. `-Dlivelylighting.laserBehindGlass=false` puts it back.
+- **Bodies stop a laser along its whole length** (`client.dynamic.LaserBodies`). They did only within 32 blocks of the eye:
+  the game's entity search over a beam walks every entity section of the beam's bounding box, which for a long beam is up
+  to 1024 blocks on a side. A client knows only the bodies within the server's entity range, so their boxes are now copied
+  once a tick into plain arrays (a body on a ship at its place in the world, a dragon's parts) and each beam tests them in
+  one loop that drops any box whose middle lies further from the beam than its own half diagonal before the exact test.
+  With 402 armor stands about: 16 to 20 microseconds a trace, against 43 to 44 for the old 32-block search, and 40 to 61
+  microseconds a tick to copy the boxes (only in a tick a laser is traced). The holder, its mount and whoever shares that mount, and a body the
+  beam starts inside never stop it. `-Dlivelylighting.laserBodies=near` puts the old search back.
+- **Lasers seen from afar** (`source.FarLasers`, `client.dynamic.FarLaserBeams`, channel `livelylighting:far_lasers`,
+  clientbound, optional on both sides). A client draws a laser only for a holder it knows, and it knows bodies only within
+  the server's entity range (for players a chunk or so less than the view distance), so a beam pointed across the land
+  vanished for everyone further off. Every `far_laser_interval` ticks (5) the server looks at what each player holds, and
+  at the other bodies seen taking a lit laser into a hand (armor stands, mobs, NPCs: Forge's equipment event, no scan of
+  entities), and tells each player with the mod whose view a lit beam passes within `far_laser_view` blocks (512) where it
+  starts, which way it points, its colour, length and level, the nearest `far_lasers_per_player` (16); a holder that hasn't
+  moved or turned is told again only every 100 ticks, and a laser put out or gone out of reach is told gone. A vanished
+  player's laser is told to nobody who can't see them (Camafy's vanish, where there). The client draws them, moving each
+  beam evenly between two messages (a step behind), and leaves any holder it draws itself to its own laser; where the beam
+  lands is traced as for any laser: the game's ray over the stretch of the beam this client holds, Distant Horizons'
+  raycast over the rest. While nobody holds a lit laser nothing is sent and a look costs 7 to 9 microseconds every 5
+  ticks; with one lit laser 600 blocks off, 150 to 180 microseconds a look over the first 12 (warm-up included), one
+  message of one laser to the player it concerns, 13 microseconds a trace on the client (harness `ll_beams`: an armor
+  stand 600 blocks away, unknown to the client at render distance 8, its beam drawn and landing 33 blocks from the player).
+  New keys `far_lasers` (true), `far_laser_interval` (5), `far_lasers_per_player` (16), `far_laser_view` (512) on the
+  server, `client.far_laser_beams` (true).
+
+### Fixed (where a laser starts and points)
+
+- **A held laser's beam starts at the lens of the item as it is drawn** (`client.dynamic.HeldPoses`, mixin
+  `client.ItemInHandRendererLaserMixin`; `-Dlivelylighting.laserFromItem=false` puts it back). It started at a fixed
+  place 0.45 ahead of, 0.3 beside and 0.25 below the eyes, which is not where the hand is drawn: in first person the
+  hand is drawn at a field of view of its own (70 degrees, while the world is drawn at the player's: 90 in the pack), and
+  it swings, sways, nods and is raised and lowered. Now each held item of a body carrying a laser is caught as the game
+  draws it (one map lookup for every other held item): in third person the lens's place in the world (after every turn
+  the body is drawn with: the arm's swing and pose, Better Combat's animations, Physgun Unbound's turn, a gravity frame,
+  a ship), in first person the lens's place on the screen, and the beam starts at the point of the world the camera sees
+  there, at the hand's depth. The lens is the middle of the front of the model's quads (the pack's laser pointer and
+  flashlight point along -z). Point Blank's guns, drawn by their own renderer, keep the old place (aimed down the
+  sights, under the middle of the view as before).
+- **An armor stand's laser points where its item points** (`source.ArmorStandAim`, common code): along the arm's pose
+  and the stand's body, and follows the stand when it is turned or posed, and when Physgun Unbound tilts it. It pointed
+  along the stand's head yaw, which a placed stand never sets, so every stand's beam went south. The beam is traced
+  from the item's lens. A stand not drawn lately keeps the last drawn direction, turned with its body's yaw or its ship;
+  one never drawn (and the server) works the direction out from the stand's yaw, arm pose and the hand's place.
+- **Lasers on Valkyrien Skies ships**: a stand on a ship takes the ship's turn (its drawn item, or the pose's direction
+  turned by the ship); lasers in item frames on a ship and held by players on a ship already followed it.
+
+### Changed (the gun lights' switch)
+
+- The swap-hands key with a gun carrying a switchable light, on a server without Lively Lighting 0.12.1 or newer, says
+  so in the action bar (it did nothing at all, and Point Blank swallows the key for most guns). The server's log says at
+  start which attachments the key switches there (`compat.pointblank.GunLightServer`), or warns that none does (the item
+  definitions in `config/livelylighting/item_definitions` that ask an attachment for `on` are missing), and warns when a
+  player's switch finds nothing switchable on the gun.
+
+### Performance (the client's light hooks)
+
+- **The world's block light read on the client costs less** (`source.GameplayLights`, `client.dynamic.ClientLights`,
+  `ClientLightMode`, `ClientLightEngine.levelAt`). With `client.world_light` on, every block light read of the client's
+  world comes to Lively Lighting, and Xaero's world map writer reads one for every map pixel: 1.2% of the render thread
+  in a profile of 2026-11-30 (2.8% while new land came in). Each read went through two synchronized maps to find its
+  level, made a vector, lowercased the renderer setting and walked every light. Now the client's level is found by one
+  comparison, no vector is made, the setting is lowercased only when it changes, a read with no light published answers
+  at once, and the lights are looked up by the 16-block columns their reach touches from the first light (it was from
+  24 lights; `-Dlivelylighting.lightIndexFrom=24` for that), leaving out the lights that light nothing (absorbers, the
+  world's lamps drawn on ships) and counting a point light's reach where its falloff ends instead of its whole range.
+- **Curio slots are asked only of entities that can have them** (`compat.CuriosLights`). Both sides ask for every living
+  entity's curios every tick; that went through the entity's whole capability dispatcher and six reflective calls each
+  time (0.4% of the render thread). An entity whose type has no curio slots (Curios' own test before it hands out an
+  inventory, a map lookup) is answered at once, and Curios is called through method handles.
+
+## 0.12.1
 
 ### Added
 

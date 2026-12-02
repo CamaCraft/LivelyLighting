@@ -21,6 +21,7 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
@@ -30,20 +31,25 @@ import java.util.List;
  * A laser (0.12.0, a definition with {@code "shape": "laser"}): a thin beam from its holder's hand along where it points, to
  * the first block or body in the way, and a small light where it lands ({@code client.laser_spot_reach}). The beam lights
  * nothing along its way, so a laser costs one small point light however long it is. Where it lands is traced once a frame
- * with the game's own ray (the crosshair's, so Valkyrien Skies' ships stop it too), blocks to the definition's range and
- * bodies within 32 blocks; the client never loads a chunk for it. Since 0.12.1 the range is 1024 blocks by default: the game's
- * ray goes as far as this client holds chunks, and past them, with Distant Horizons, its own raycast over the terrain it
- * draws there ({@link LaserFar}, asked in the background); without it the beam fades out where the held chunks end.
+ * with the game's own ray (the crosshair's, so Valkyrien Skies' ships stop it too); the client never loads a chunk for it.
+ * Since 0.12.1 the range is 1024 blocks by default: the game's ray goes as far as this client holds chunks, and past them,
+ * with Distant Horizons, its own raycast over the terrain it draws there ({@link LaserFar}, asked in the background); without
+ * it the beam fades out where the held chunks end.
  *
  * <p>A beam spreads ({@code client.laser_divergence}, milliradians, 0.12.1): it widens with its distance from the hand and
  * dims as it widens, as a real one does, and so does the spot where it lands; near the hand it looks as before.
+ *
+ * <p>Since 0.12.2: a body stops the beam anywhere along it, not only within 32 blocks ({@link LaserBodies}); stained glass,
+ * its panes and Colorful Lighting's other filters colour the beam past them, and tinted glass dims it ({@link LaserFilters}:
+ * the beam, the spot where it lands and that spot's light); and a laser whose holder this client can't see (beyond the
+ * server's entity range, or this client's light distance) is drawn from what the server tells ({@link FarLaserBeams}).
  *
  * <p>The beam ({@code client.laser_beams}) is drawn after the translucent blocks: a hot core and a soft glow, added to what
  * is behind them without touching the framebuffer's alpha (Fabulous graphics composites by it), a few pixels wide however
  * near or far it is. A bright spot marks where it lands.
  */
 public final class Laser {
-    /** How far along the beam a body stops it, blocks (a block stops it at any length). */
+    /** How far along the beam a body stops it with {@code -Dlivelylighting.laserBodies=near} (the way before 0.12.2), blocks. */
     private static final double BODY_REACH = 32.0;
     /** Beams that pass no closer than this to the camera are not drawn (their light still is; 192 before 0.12.1). */
     private static final double MAX_DRAW_DISTANCE = 512.0;
@@ -54,9 +60,16 @@ public final class Laser {
     /** Distances from the hand where the beam's drawing is cut, so its width and brightness follow their curves. */
     private static final double[] CUTS = {2, 8, 32, 128, 512};
     /** The colour of a laser whose definition and item give none. */
-    private static final int DEFAULT_RGB = 0xFF2A1E;
+    static final int DEFAULT_RGB = 0xFF2A1E;
+    /** The most coloured or dimming blocks one beam passes that count (more pass without changing it further). */
+    private static final int MAX_STAGES = 8;
 
+    @Nullable
     private final Entity holder;
+    private final Level level;
+    private final int holderId;
+    /** The id of the holder's mount at the bottom (or its own): what shares it never stops the beam; -1 for none. */
+    private final int holderRoot;
     private final DynamicLight.Mover eye;
     private final DynamicLight.Mover direction;
     private final double range;
@@ -71,13 +84,42 @@ public final class Laser {
     private Vec3 from = Vec3.ZERO;
     private Vec3 to = Vec3.ZERO;
     private boolean landed;
+    /** The eye and the beam's direction at the last trace. */
+    private Vec3 eyeAt = Vec3.ZERO, dirAt = new Vec3(0, 0, 1);
+
+    // ---- what the beam passes (0.12.2), looked for once in this laser's tick -----------------------------------------------
+    private boolean tintLooked;
+    private int stages;
+    /** Where the beam enters each colouring or dimming block, in the world. */
+    @Nullable
+    private double[] stageX, stageY, stageZ;
+    /** The beam's colour after each (0 to 1) and the share of its light it still has. */
+    @Nullable
+    private float[] stageR, stageG, stageB, stageShare;
 
     Laser(Entity holder, DynamicLight.Mover eye, DynamicLight.Mover direction, double range, int side, boolean on, int rgb) {
         this.holder = holder;
+        this.level = holder.level();
+        this.holderId = holder.getId();
+        this.holderRoot = holder.getVehicle() == null ? -1 : holder.getRootVehicle().getId();
         this.eye = eye;
         this.direction = direction;
         this.range = Math.max(1.0, range);
         this.side = side;
+        this.on = on;
+        this.rgb = rgb;
+    }
+
+    /** A laser whose holder this client doesn't know (0.12.2, {@link FarLaserBeams}): drawn from its eye. */
+    Laser(Level level, int holderId, DynamicLight.Mover eye, DynamicLight.Mover direction, double range, boolean on, int rgb) {
+        this.holder = null;
+        this.level = level;
+        this.holderId = holderId;
+        this.holderRoot = -1;
+        this.eye = eye;
+        this.direction = direction;
+        this.range = Math.max(1.0, range);
+        this.side = 0;
         this.on = on;
         this.rgb = rgb;
     }
@@ -91,49 +133,104 @@ public final class Laser {
         return len < 1.0e-6 ? to : to.subtract(d.scale(Math.min(0.3, len * 0.5) / len));
     }
 
+    /** Which of HeldPoses' catches {@link #from} was taken with (0.12.2). */
+    private long fromVersion = Long.MIN_VALUE;
+
+    /** Where the beam starts: the drawn item's lens or the hand's place, then a gun aimed down its sights (0.12.1). */
+    private Vec3 start(Vec3 e, Vec3 d, float pt) {
+        fromVersion = HeldPoses.version();
+        // a gun aimed down its sights draws its laser from under the middle of the view (0.12.1, compat.pointblank.PointBlankAim);
+        // where the gun's attachment itself was caught as drawn (0.12.3, compat.pointblank.GunPoses), from under its barrel, raised,
+        // swaying and recoiling with the gun, and that place wins
+        return holder != null && net.cama.livelylighting.compat.pointblank.PointBlankAim.LOADED && !HeldPoses.caught(holder, side)
+                ? net.cama.livelylighting.compat.pointblank.PointBlankAim.origin(holder, origin(e, d, pt), e, d, pt) : origin(e, d, pt);
+    }
+
     /** Traces the beam at this moment of the frame, once: the light and the drawing ask for the same moment. */
     private void trace(float pt) {
-        Level level = holder.level();
         long tick = level.getGameTime();
-        if (tick == tracedTick && pt == tracedPt) return;
+        if (tick == tracedTick && pt == tracedPt) {
+            // the holder's item may have been drawn since (0.12.2, HeldPoses): the beam starts at its lens as drawn now
+            if (holder != null && fromVersion != HeldPoses.version()) from = start(eyeAt, dirAt, pt);
+            return;
+        }
         tracedTick = tick;
         tracedPt = pt;
         Vec3 e = eye.at(pt);
         Vec3 d = direction.at(pt);
-        if (d == null || d.lengthSqr() < 1.0e-8) d = holder.getLookAngle();
+        if (d == null || d.lengthSqr() < 1.0e-8) d = holder != null ? holder.getLookAngle() : new Vec3(0, 0, 1);
         d = d.normalize();
-        // the game's ray as far as this client holds chunks: past them it has no blocks, and would pass through
-        double held = loadedReach(level, e, d, range);
-        Vec3 end = e.add(d.scale(held));
-        // aimed from the eye, as the crosshair is; blocks without a shape (grass, flowers) and liquids let it through
-        BlockHitResult block = level.clip(new ClipContext(e, end, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, holder));
-        boolean hit = block.getType() != HitResult.Type.MISS;
+        boolean hit;
         Vec3 stop;
-        if (hit) {
-            stop = block.getLocation();
-        } else if (held < range) {
-            // past the held chunks: Distant Horizons' terrain, as last answered (LaserFar); without it the beam ends here
+        // how far along the beam this client has blocks to look at (where the colouring glass can be)
+        double blocksTo;
+        if (holder == null) {
+            // a far holder (0.12.2): its own place is past the held chunks; the game's ray over the stretch of the beam this
+            // client holds, Distant Horizons' over the rest
             double sky = skyReach(level, e, d, range);
-            double far = LaserFar.LOADED && held < sky
-                    ? LaserFar.distance(((long) holder.getId() << 2) | (side + 1), tick, e, d, held, sky) : Double.NaN;
-            hit = !Double.isNaN(far);
-            stop = e.add(d.scale(hit ? far : LaserFar.LOADED ? range : held));
+            double[] span = heldSpan(level, e, d, Math.min(range, sky));
+            double best = Double.NaN;
+            if (span != null) {
+                BlockHitResult block = level.clip(new ClipContext(e.add(d.scale(span[0])), e.add(d.scale(span[1])),
+                        ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, (Entity) null));
+                if (block.getType() != HitResult.Type.MISS) best = block.getLocation().distanceTo(e);
+            }
+            if (LaserFar.LOADED) {
+                double far = LaserFar.distance(((long) holderId << 2) | 1, tick, e, d, 0.0, Double.isNaN(best) ? Math.min(range, sky) : best);
+                if (!Double.isNaN(far) && (Double.isNaN(best) || far < best)) best = far;
+            }
+            hit = !Double.isNaN(best);
+            stop = e.add(d.scale(hit ? best : range));
+            blocksTo = span == null ? 0.0 : Math.min(span[1], hit ? best : range);
         } else {
-            stop = end;
+            // the game's ray as far as this client holds chunks: past them it has no blocks, and would pass through
+            double held = loadedReach(level, e, d, range);
+            Vec3 end = e.add(d.scale(held));
+            // aimed from the eye, as the crosshair is; blocks without a shape (grass, flowers), glass and liquids let it through
+            BlockHitResult block = level.clip(new ClipContext(e, end, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, holder));
+            hit = block.getType() != HitResult.Type.MISS;
+            if (hit) {
+                stop = block.getLocation();
+            } else if (held < range) {
+                // past the held chunks: Distant Horizons' terrain, as last answered (LaserFar); without it the beam ends here
+                double sky = skyReach(level, e, d, range);
+                double far = LaserFar.LOADED && held < sky
+                        ? LaserFar.distance(((long) holderId << 2) | (side + 1), tick, e, d, held, sky) : Double.NaN;
+                hit = !Double.isNaN(far);
+                stop = e.add(d.scale(hit ? far : LaserFar.LOADED ? range : held));
+            } else {
+                stop = end;
+            }
+            blocksTo = Math.min(held, e.distanceTo(stop));
         }
-        double bodyReach = Math.min(e.distanceTo(stop), BODY_REACH);
-        if (bodyReach > 0.25) {
-            Vec3 bodyEnd = e.add(d.scale(bodyReach));
-            EntityHitResult body = ProjectileUtil.getEntityHitResult(holder, e, bodyEnd, new AABB(e, bodyEnd).inflate(1.0),
-                    Laser::stops, bodyReach * bodyReach);
-            if (body != null) {
-                stop = body.getLocation();
-                hit = true;
+        double reach = e.distanceTo(stop);
+        if (reach > 0.25) {
+            if (LaserBodies.nearOnly()) {
+                // the way before 0.12.2: the game's search for bodies, within 32 blocks of the eye
+                double bodyReach = Math.min(reach, BODY_REACH);
+                Vec3 bodyEnd = e.add(d.scale(bodyReach));
+                EntityHitResult body = holder == null ? null : ProjectileUtil.getEntityHitResult(holder, e, bodyEnd,
+                        new AABB(e, bodyEnd).inflate(1.0), Laser::stops, bodyReach * bodyReach);
+                if (body != null) {
+                    stop = body.getLocation();
+                    hit = true;
+                }
+            } else {
+                double body = LaserBodies.hit(level, e, d, reach, holderId, holderRoot);
+                if (!Double.isNaN(body)) {
+                    stop = e.add(d.scale(body));
+                    hit = true;
+                }
             }
         }
-        // a gun aimed down its sights draws its laser from under the middle of the view (0.12.1, compat.pointblank.PointBlankAim)
-        from = net.cama.livelylighting.compat.pointblank.PointBlankAim.LOADED
-                ? net.cama.livelylighting.compat.pointblank.PointBlankAim.origin(holder, origin(e, d, pt), e, d, pt) : origin(e, d, pt);
+        if (!tintLooked) {
+            tintLooked = true;
+            tint(e, d, Math.min(blocksTo, e.distanceTo(stop)));
+        }
+        eyeAt = e;
+        dirAt = d;
+        // the drawn item's lens, a gun's sights (start)
+        from = start(e, d, pt);
         to = stop;
         landed = hit;
     }
@@ -163,6 +260,32 @@ public final class Laser {
         return max;
     }
 
+    /**
+     * The stretch of the beam within {@code max} where this client holds the chunks, {start, end} as distances from {@code e},
+     * looked at eight blocks apart from the first held sample to the next one not held; null for none (0.12.2, a far laser).
+     */
+    @Nullable
+    private static double[] heldSpan(Level level, Vec3 e, Vec3 d, double max) {
+        net.minecraft.world.level.chunk.ChunkSource chunks = level.getChunkSource();
+        double h = Math.sqrt(d.x * d.x + d.z * d.z);
+        if (h < 1.0e-4) {
+            return chunks.hasChunk(net.minecraft.util.Mth.floor(e.x) >> 4, net.minecraft.util.Mth.floor(e.z) >> 4) ? new double[]{0.0, max} : null;
+        }
+        double step = 8.0 / h;
+        double start = Double.NaN;
+        for (double t = 0.0; t < max + step; t += step) {
+            double at = Math.min(t, max);
+            boolean held = chunks.hasChunk(net.minecraft.util.Mth.floor(e.x + d.x * at) >> 4, net.minecraft.util.Mth.floor(e.z + d.z * at) >> 4);
+            if (Double.isNaN(start)) {
+                if (held) start = at;
+            } else if (!held) {
+                double end = Math.max(start, at - step);
+                return end - start < 0.5 ? null : new double[]{start, end};
+            }
+        }
+        return Double.isNaN(start) || max - start < 0.5 ? null : new double[]{start, max};
+    }
+
     /** How far along the beam there can be terrain at all (inside the level's build height), up to {@code max}. */
     private static double skyReach(Level level, Vec3 e, Vec3 d, double max) {
         double top = level.getMaxBuildHeight(), bottom = level.getMinBuildHeight();
@@ -179,6 +302,11 @@ public final class Laser {
      */
     private Vec3 origin(Vec3 e, Vec3 d, float pt) {
         if (!(holder instanceof LivingEntity)) return e;
+        // an armor stand's beam is traced from its item's lens already (0.12.2, HeldPoses.standLens)
+        if (holder instanceof net.minecraft.world.entity.decoration.ArmorStand) return e;
+        // the lens of the item as it was drawn in the hand (0.12.2, HeldPoses); the fixed place below where nothing was caught
+        Vec3 drawn = HeldPoses.origin(holder, side, pt);
+        if (drawn != null) return drawn;
         if (side == 0) return e.add(d.scale(0.3));
         if ("false".equalsIgnoreCase(System.getProperty("livelylighting.laserSideFromYaw"))) {
             // the way before (for tests): across the world's up from the beam
@@ -206,6 +334,223 @@ public final class Laser {
         return new Vec3(e.x + d.x * ahead + rx * across + ux * below, e.y + d.y * ahead + uy * below, e.z + d.z * ahead + rz * across + uz * below);
     }
 
+    // ---- glass along the beam (0.12.2) -----------------------------------------------------------------------------------
+
+    /**
+     * Looks for the blocks that colour or dim the beam along its first {@code length} blocks from {@code e}: in the world, and
+     * on every Valkyrien Skies ship in the way (in the ship's own blocks, the beam taken into its frame). A chunk section is
+     * only looked into when its palette holds such a block at all ({@code maybeHas}), so a beam through open air or plain
+     * terrain costs a look at each section's palette. Then the colours after each, from the laser's own.
+     */
+    private void tint(Vec3 e, Vec3 d, double length) {
+        if (length < 0.5 || LightData.isAbsorber(rgb)) return;
+        Passes passes = new Passes();
+        walkSections(level, e.x, e.y, e.z, d.x, d.y, d.z, 0.0, length, 1.0, passes);
+        if (net.camacraft.camafy.compat.vs.Ships.available()) {
+            Vec3 end = e.add(d.scale(length));
+            List<net.camacraft.camafy.compat.vs.ShipRef> ships = net.camacraft.camafy.compat.vs.Ships.intersecting(level, new AABB(e, end).inflate(0.5));
+            for (net.camacraft.camafy.compat.vs.ShipRef ship : ships) {
+                Vec3 se = ship.toShip(e), sEnd = ship.toShip(end);
+                if (se == null || sEnd == null) continue;
+                Vec3 sd = sEnd.subtract(se);
+                double sl = sd.length();
+                if (sl < 1.0e-6) continue;
+                sd = sd.scale(1.0 / sl);
+                // the ship's distances back to the world's along the beam
+                walkSections(level, se.x, se.y, se.z, sd.x, sd.y, sd.z, 0.0, sl, length / sl, passes);
+            }
+        }
+        if (passes.n == 0) return;
+        passes.sort();
+        int n = Math.min(passes.n, MAX_STAGES);
+        stageX = new double[n];
+        stageY = new double[n];
+        stageZ = new double[n];
+        stageR = new float[n];
+        stageG = new float[n];
+        stageB = new float[n];
+        stageShare = new float[n];
+        int shown = rgb < 0 ? DEFAULT_RGB : LightData.shown(rgb);
+        float r = ((shown >> 16) & 0xFF) / 255f, g = ((shown >> 8) & 0xFF) / 255f, b = (shown & 0xFF) / 255f;
+        float peak0 = Math.max(r, Math.max(g, b));
+        if (peak0 > 1.0e-3f) {
+            r /= peak0;
+            g /= peak0;
+            b /= peak0;
+        } else {
+            r = g = b = 1f;
+        }
+        boolean blacklight = rgb == LightData.BLACKLIGHT;
+        float share = 1f;
+        for (int i = 0; i < n; i++) {
+            LaserFilters.Filter f = passes.filter[i];
+            if (f.tints() && !blacklight) {
+                // the glass's light times the beam's, as real glass passes it; where that leaves too little, the glass's own colour
+                float pr = r * f.r(), pg = g * f.g(), pb = b * f.b();
+                float peak = Math.max(pr, Math.max(pg, pb));
+                float k = Math.min(1f, peak / LaserFilters.MIN_PASS);
+                float nr = peak > 1.0e-4f ? pr / peak : 0f, ng = peak > 1.0e-4f ? pg / peak : 0f, nb = peak > 1.0e-4f ? pb / peak : 0f;
+                r = f.r() + (nr - f.r()) * k;
+                g = f.g() + (ng - f.g()) * k;
+                b = f.b() + (nb - f.b()) * k;
+                float top = Math.max(r, Math.max(g, b));
+                if (top > 1.0e-4f) {
+                    r /= top;
+                    g /= top;
+                    b /= top;
+                }
+                share *= Math.max(LaserFilters.MIN_PASS, peak) * f.keep();
+            } else {
+                share *= f.keep();
+            }
+            double t = passes.t[i];
+            stageX[i] = e.x + d.x * t;
+            stageY[i] = e.y + d.y * t;
+            stageZ[i] = e.z + d.z * t;
+            stageR[i] = r;
+            stageG[i] = g;
+            stageB[i] = b;
+            stageShare[i] = share;
+        }
+        stages = n;
+    }
+
+    /** The colouring blocks found along a beam: where it enters each (from the eye) and what it is. */
+    private static final class Passes {
+        double[] t = new double[4];
+        LaserFilters.Filter[] filter = new LaserFilters.Filter[4];
+        int n;
+
+        void add(double at, LaserFilters.Filter f) {
+            if (n == t.length) {
+                t = java.util.Arrays.copyOf(t, n * 2);
+                filter = java.util.Arrays.copyOf(filter, n * 2);
+            }
+            t[n] = at;
+            filter[n] = f;
+            n++;
+        }
+
+        void sort() {
+            for (int i = 1; i < n; i++) {
+                double at = t[i];
+                LaserFilters.Filter f = filter[i];
+                int j = i - 1;
+                while (j >= 0 && t[j] > at) {
+                    t[j + 1] = t[j];
+                    filter[j + 1] = filter[j];
+                    j--;
+                }
+                t[j + 1] = at;
+                filter[j + 1] = f;
+            }
+        }
+    }
+
+    /**
+     * Walks the chunk sections the line from (ox, oy, oz) along the unit (dx, dy, dz) crosses between {@code t0} and
+     * {@code t1}, and in each whose palette holds a colouring block, the blocks; adds every such block whose shape the line
+     * crosses, at {@code scale} times its distance along the line.
+     */
+    private static void walkSections(Level level, double ox, double oy, double oz, double dx, double dy, double dz, double t0, double t1,
+                                     double scale, Passes passes) {
+        net.minecraft.world.level.chunk.ChunkSource source = level.getChunkSource();
+        net.minecraft.core.BlockPos.MutableBlockPos pos = new net.minecraft.core.BlockPos.MutableBlockPos();
+        walk(ox, oy, oz, dx, dy, dz, t0, t1, 4, (sx, sy, sz, in, out) -> {
+            int index = level.getSectionIndexFromSectionY(sy);
+            if (index < 0 || index >= level.getSectionsCount()) return true;
+            net.minecraft.world.level.chunk.ChunkAccess chunk = source.getChunk(sx, sz, net.minecraft.world.level.chunk.ChunkStatus.FULL, false);
+            if (chunk == null) return true;
+            net.minecraft.world.level.chunk.LevelChunkSection section = chunk.getSection(index);
+            if (section == null || section.hasOnlyAir() || !section.maybeHas(LaserFilters::acts)) return true;
+            walk(ox, oy, oz, dx, dy, dz, in, out, 0, (x, y, z, cin, cout) -> {
+                net.minecraft.world.level.block.state.BlockState state = section.getBlockState(x & 15, y & 15, z & 15);
+                LaserFilters.Filter f = LaserFilters.of(state);
+                if (LaserFilters.none(f)) return true;
+                pos.set(x, y, z);
+                net.minecraft.world.phys.shapes.VoxelShape shape = state.getShape(level, pos);
+                if (shape.isEmpty()) return true;
+                double a = Math.max(t0, cin - 1.0e-4), b = Math.min(t1, cout + 1.0e-4);
+                Vec3 pa = new Vec3(ox + dx * a, oy + dy * a, oz + dz * a), pb = new Vec3(ox + dx * b, oy + dy * b, oz + dz * b);
+                BlockHitResult crossed = shape.clip(pa, pb, pos);
+                if (crossed == null) return true;
+                Vec3 at = crossed.getLocation();
+                double t = (at.x - ox) * dx + (at.y - oy) * dy + (at.z - oz) * dz;
+                passes.add(t * scale, f);
+                return true;
+            });
+            return true;
+        });
+    }
+
+    /** A cell a line passes, with the distances along the line where it enters and leaves it; false stops the walk. */
+    @FunctionalInterface
+    private interface Cells {
+        boolean visit(int x, int y, int z, double in, double out);
+    }
+
+    /** Every cell of size {@code 1 << shift} the line from (ox, oy, oz) along the unit (dx, dy, dz) crosses from t0 to t1. */
+    private static void walk(double ox, double oy, double oz, double dx, double dy, double dz, double t0, double t1, int shift, Cells cells) {
+        double size = 1 << shift;
+        double px = ox + dx * t0, py = oy + dy * t0, pz = oz + dz * t0;
+        int x = net.minecraft.util.Mth.floor(px) >> shift, y = net.minecraft.util.Mth.floor(py) >> shift, z = net.minecraft.util.Mth.floor(pz) >> shift;
+        int stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0, stepY = dy > 0 ? 1 : dy < 0 ? -1 : 0, stepZ = dz > 0 ? 1 : dz < 0 ? -1 : 0;
+        double inf = Double.POSITIVE_INFINITY;
+        double deltaX = stepX == 0 ? inf : size / Math.abs(dx), deltaY = stepY == 0 ? inf : size / Math.abs(dy), deltaZ = stepZ == 0 ? inf : size / Math.abs(dz);
+        double maxX = stepX == 0 ? inf : t0 + ((stepX > 0 ? (x + 1) * size : x * size) - px) / dx;
+        double maxY = stepY == 0 ? inf : t0 + ((stepY > 0 ? (y + 1) * size : y * size) - py) / dy;
+        double maxZ = stepZ == 0 ? inf : t0 + ((stepZ > 0 ? (z + 1) * size : z * size) - pz) / dz;
+        double in = t0;
+        for (int guard = 0; guard < 8192 && in < t1; guard++) {
+            double out = Math.min(Math.min(maxX, maxY), Math.min(maxZ, t1));
+            if (!cells.visit(x, y, z, in, out) || out >= t1) return;
+            if (maxX <= maxY && maxX <= maxZ) {
+                x += stepX;
+                maxX += deltaX;
+            } else if (maxY <= maxZ) {
+                y += stepY;
+                maxY += deltaY;
+            } else {
+                z += stepZ;
+                maxZ += deltaZ;
+            }
+            in = out;
+        }
+    }
+
+    /**
+     * The colour of the light where the beam lands, as {@code 0xRRGGBB}: the laser's own ({@code own}, as given) when nothing
+     * on the way changed it; traced at the tick's own moment (0.12.2).
+     */
+    int landingRgb(int own) {
+        trace(1.0f);
+        int last = lastStage(eyeAt.distanceTo(to));
+        if (last < 0 || rgb == LightData.BLACKLIGHT || LightData.isAbsorber(rgb)) return own;
+        int r = Math.round(stageR[last] * 255f), g = Math.round(stageG[last] * 255f), b = Math.round(stageB[last] * 255f);
+        return (r << 16) | (g << 8) | b;
+    }
+
+    /** The share of its light the beam still has where it lands (1 with nothing in the way), at the tick's own moment. */
+    float landingShare() {
+        trace(1.0f);
+        int last = lastStage(eyeAt.distanceTo(to));
+        tickShare = last < 0 ? 1f : Math.max(0.01f, stageShare[last]);
+        return tickShare;
+    }
+
+    /** What {@link #landingShare} last answered: the spot light's level is the beam's times it. */
+    private float tickShare = 1f;
+
+    /** The last colouring block the beam enters before {@code reach} blocks from the eye; -1 for none. */
+    private int lastStage(double reach) {
+        int last = -1;
+        for (int i = 0; i < stages; i++) {
+            double dx = stageX[i] - eyeAt.x, dy = stageY[i] - eyeAt.y, dz = stageZ[i] - eyeAt.z;
+            if (dx * dirAt.x + dy * dirAt.y + dz * dirAt.z < reach - 1.0e-3) last = i;
+        }
+        return last;
+    }
+
     /** For tests: where the beam was last drawn from and to, at the moment {@code pt} of this tick. */
     public Vec3[] beamAt(float pt) {
         trace(pt);
@@ -218,11 +563,45 @@ public final class Laser {
         return landed;
     }
 
+    /**
+     * For tests (0.12.2): the colouring blocks the beam passes before it lands, one row each: {distance from the eye, red, green,
+     * blue (0 to 1), share of light left}.
+     */
+    public double[][] stagesAt(float pt) {
+        trace(pt);
+        int last = lastStage(eyeAt.distanceTo(to));
+        double[][] out = new double[last + 1][];
+        for (int i = 0; i <= last; i++) {
+            double t = (stageX[i] - eyeAt.x) * dirAt.x + (stageY[i] - eyeAt.y) * dirAt.y + (stageZ[i] - eyeAt.z) * dirAt.z;
+            out[i] = new double[]{t, stageR[i], stageG[i], stageB[i], stageShare[i]};
+        }
+        return out;
+    }
+
+    /** The holder's network id (a far laser's too). */
+    public int holderId() {
+        return holderId;
+    }
+
+    /**
+     * The share of a beam drawn before the translucent blocks (0.12.2): the rest is drawn after them, as before. Glass writes
+     * the depth it is drawn at, so a beam drawn only after it was hidden behind every pane, and the colour a beam takes past
+     * stained glass showed only from the far side. Drawn in two halves, a beam with nothing in front of it is as bright as
+     * before, one behind glass shows at half strength through the glass's own tint, one under water through the water.
+     * {@code -Dlivelylighting.laserBehindGlass=false} draws it after the translucent blocks alone, as before.
+     */
+    private static final float BEFORE_GLASS = 0.5f;
+
     static void render(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) return;
+        boolean before = event.getStage() == RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES;
+        if (!before && event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) return;
+        boolean split = !"false".equalsIgnoreCase(System.getProperty("livelylighting.laserBehindGlass"));
+        if (before && !split) return;
+        float weight = !split ? 1f : before ? BEFORE_GLASS : 1f - BEFORE_GLASS;
         if (!ClientLights.drawing()) return;
         List<DynamicLight> lights = ClientLights.lights();
-        if (lights.isEmpty()) return;
+        List<Laser> far = FarLaserBeams.lasers();
+        if (lights.isEmpty() && far.isEmpty()) return;
         LivelyConfig config = LivelyConfig.get();
         boolean beams = config.client.laser_beams;
         float opacity = (float) Math.max(0.0, Math.min(1.0, config.client.laser_beam_opacity));
@@ -233,20 +612,59 @@ public final class Laser {
         Vec3 left = new Vec3(leftF.x(), leftF.y(), leftF.z()), up = new Vec3(upF.x(), upF.y(), upF.z());
         float pt = event.getPartialTick();
         Matrix4f pose = event.getPoseStack().last().pose();
-        BufferBuilder buf = null;
+        Drawing drawing = new Drawing(pose, cam, left, up, pt, beams, opacity * weight, spread, weight);
+        it.unimi.dsi.fastutil.ints.IntOpenHashSet drawn = far.isEmpty() ? null : new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
         for (DynamicLight light : lights) {
             Laser laser = light.laser;
             if (laser == null || !laser.on || light.level <= 0f) continue;
+            if (drawn != null) drawn.add(laser.holderId);
+            // the light's level is the spot's, dimmed by the glass on the way: the beam's own is that before it (0.12.2)
+            drawing.draw(laser, Math.min(1f, light.level / laser.tickShare / 10f));
+        }
+        // the lasers of holders this client doesn't see, from the server (0.12.2); one this client draws itself is left
+        for (Laser laser : far) {
+            if (drawn != null && drawn.contains(laser.holderId)) continue;
+            drawing.draw(laser, FarLaserBeams.strength(laser));
+        }
+        drawing.finish();
+    }
+
+    /** One frame's drawing of the beams: begun at the first beam that shows, ended once. */
+    private static final class Drawing {
+        final Matrix4f pose;
+        final Vec3 cam, left, up;
+        final float pt;
+        final boolean beams;
+        final float opacity;
+        final double spread;
+        BufferBuilder buf;
+
+        /** The share of the beam this pass draws (its spots too; the beam's own opacity carries it already). */
+        final float weight;
+
+        Drawing(Matrix4f pose, Vec3 cam, Vec3 left, Vec3 up, float pt, boolean beams, float opacity, double spread, float weight) {
+            this.weight = weight;
+            this.pose = pose;
+            this.cam = cam;
+            this.left = left;
+            this.up = up;
+            this.pt = pt;
+            this.beams = beams;
+            this.opacity = opacity;
+            this.spread = spread;
+        }
+
+        void draw(Laser laser, float level) {
             // a beam that absorbs shows no light in the air, and nothing adds a dark spot
-            if (LightData.isAbsorber(laser.rgb)) continue;
+            if (LightData.isAbsorber(laser.rgb) || level <= 0f) return;
             laser.trace(pt);
             Vec3 a = laser.from.subtract(cam), b = laser.to.subtract(cam);
             Vec3 axis = b.subtract(a);
             double len = axis.length();
-            if (len < 1.0e-3) continue;
+            if (len < 1.0e-3) return;
             Vec3 dir = axis.scale(1.0 / len);
             double t = Math.max(0.0, Math.min(len, -a.dot(dir)));
-            if (a.add(dir.scale(t)).lengthSqr() > MAX_DRAW_DISTANCE * MAX_DRAW_DISTANCE) continue;
+            if (a.add(dir.scale(t)).lengthSqr() > MAX_DRAW_DISTANCE * MAX_DRAW_DISTANCE) return;
             if (buf == null) {
                 RenderSystem.setShader(GameRenderer::getPositionColorShader);
                 RenderSystem.enableBlend();
@@ -263,11 +681,35 @@ public final class Laser {
             int shown = laser.rgb < 0 ? DEFAULT_RGB : LightData.shown(laser.rgb);
             float r = ((shown >> 16) & 0xFF) / 255f, g = ((shown >> 8) & 0xFF) / 255f, bl = (shown & 0xFF) / 255f;
             // ultraviolet is hardly seen in the air
-            float strength = Math.min(1f, light.level / 10f) * (blacklight ? 0.4f : 1f);
-            if (beams) beam(buf, pose, a, dir, len, laser.landed, spread, r, g, bl, opacity * strength);
-            if (laser.landed) spotMark(buf, pose, b, left, up, r, g, bl, strength * (float) Math.max(0.3, shine(len, spread)), halfWidth(len, spread));
+            float strength = level * (blacklight ? 0.4f : 1f);
+            float share = 1f;
+            double s0 = 0.0;
+            Vec3 start = laser.from;
+            int last = laser.lastStage(laser.eyeAt.distanceTo(laser.to));
+            for (int i = 0; i <= last + 1; i++) {
+                double s1 = len;
+                if (i <= last) {
+                    // where the beam as drawn enters the block
+                    s1 = Math.max(s0, Math.min(len, (laser.stageX[i] - start.x) * dir.x + (laser.stageY[i] - start.y) * dir.y + (laser.stageZ[i] - start.z) * dir.z));
+                }
+                if (beams && s1 > s0) beam(buf, pose, a, dir, s0, s1, len, laser.landed, spread, r, g, bl, opacity * strength * share);
+                if (i <= last) {
+                    // a faint glint where the beam meets the glass
+                    spotMark(buf, pose, a.add(dir.scale(s1)), left, up, r, g, bl, strength * share * 0.3f * weight, halfWidth(s1, spread));
+                    if (!blacklight) {
+                        r = laser.stageR[i];
+                        g = laser.stageG[i];
+                        bl = laser.stageB[i];
+                    }
+                    share = laser.stageShare[i];
+                }
+                s0 = s1;
+            }
+            if (laser.landed) spotMark(buf, pose, b, left, up, r, g, bl, strength * share * weight * (float) Math.max(0.3, shine(len, spread)), halfWidth(len, spread));
         }
-        if (buf != null) {
+
+        void finish() {
+            if (buf == null) return;
             BufferUploader.drawWithShader(buf.end());
             RenderSystem.depthMask(true);
             RenderSystem.enableCull();
@@ -277,20 +719,20 @@ public final class Laser {
     }
 
     /**
-     * The beam from {@code a} (camera-relative, at the hand) {@code len} blocks along {@code dir}: a soft glow, then a hot core
-     * a little whiter than the light. It is drawn in pieces cut at {@link #CUTS}, each as wide as the larger of a few pixels
-     * and the beam's spread there, and as bright as its spread leaves it; a beam that lands nowhere fades out over its last
-     * quarter.
+     * The beam from {@code sFrom} to {@code sTo} blocks along {@code dir} from {@code a} (camera-relative, at the hand), of a
+     * beam {@code len} long: a soft glow, then a hot core a little whiter than the light. It is drawn in pieces cut at
+     * {@link #CUTS}, each as wide as the larger of a few pixels and the beam's spread there, and as bright as its spread leaves
+     * it; a beam that lands nowhere fades out over its last quarter.
      */
-    private static void beam(BufferBuilder buf, Matrix4f pose, Vec3 a, Vec3 dir, double len, boolean landed, double spread,
-                             float r, float g, float bl, float alpha) {
+    private static void beam(BufferBuilder buf, Matrix4f pose, Vec3 a, Vec3 dir, double sFrom, double sTo, double len, boolean landed,
+                             double spread, float r, float g, float bl, float alpha) {
         double fadeFrom = landed ? len : len * 0.75;
-        double s0 = 0.0;
+        double s0 = sFrom;
         int cut = 0;
-        while (s0 < len) {
-            double s1 = len;
+        while (s0 < sTo) {
+            double s1 = sTo;
             while (cut < CUTS.length && CUTS[cut] <= s0) cut++;
-            if (cut < CUTS.length && CUTS[cut] < len) s1 = CUTS[cut];
+            if (cut < CUTS.length && CUTS[cut] < sTo) s1 = CUTS[cut];
             if (s0 < fadeFrom && s1 > fadeFrom) s1 = fadeFrom;
             Vec3 p0 = a.add(dir.scale(s0)), p1 = a.add(dir.scale(s1));
             Vec3 o0 = across(dir, p0), o1 = across(dir, p1);
@@ -341,7 +783,7 @@ public final class Laser {
     private static void spotMark(BufferBuilder buf, Matrix4f pose, Vec3 p, Vec3 left, Vec3 up, float r, float g, float bl, float alpha,
                                  double spreadRadius) {
         double dist = p.length();
-        if (dist < 0.1) return;
+        if (dist < 0.1 || alpha <= 0f) return;
         Vec3 c = p.scale(Math.max(0.0, dist - 0.08) / dist);
         double radius = Math.max(Math.max(0.04, dist * 0.0035), spreadRadius);
         disc(buf, pose, c, left, up, radius * 3.0, r, g, bl, alpha * 0.45f);

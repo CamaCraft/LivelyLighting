@@ -74,6 +74,15 @@ minecraft {
 
 sourceSets.main.resources { srcDir 'src/generated/resources' }
 
+// GeckoLib's four model classes as compile-only stubs (0.12.3): the mixin that catches where a Point Blank gun draws its laser
+// or light attachment (client.PointBlankGunBonesMixin) names GeckoLib's GeoBone in its signature. Never in the jar (the real
+// classes come from GeckoLib in the game); nothing else of Point Blank or GeckoLib is needed to build.
+sourceSets {
+    pbstubs {
+        java { srcDir 'src/pbstubs/java' }
+    }
+}
+
 repositories {
     mavenCentral()
     // Camafy (the shared CamaCraft library) is published here by its own `publishToMavenLocal`.
@@ -123,6 +132,10 @@ dependencies {
 
     implementation("org.joml:joml:1.10.5")
     implementation "net.jodah:typetools:0.6.3"
+
+    // GeckoLib's model types, stubbed for compiling only (see sourceSets.pbstubs)
+    pbstubsCompileOnly("org.joml:joml:1.10.5")
+    compileOnly sourceSets.pbstubs.output
 }
 
 apply plugin: 'org.spongepowered.mixin'

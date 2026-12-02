@@ -70,7 +70,20 @@ public final class ClientLights {
         }
         // other mods ask Camafy how much dynamic light reaches a place; this client answers from what it draws (the server
         // from GameplayLights), and so do the world's block light layer and raw brightness here (client.world_light)
-        net.cama.livelylighting.source.GameplayLights.setClientAnswer((level, pos) -> drawing() ? ENGINE.levelAt(pos) : 0f);
+        net.cama.livelylighting.source.GameplayLights.setClientAnswer(new net.cama.livelylighting.source.GameplayLights.ClientAnswer() {
+            @Override
+            public float levelAt(net.minecraft.world.level.Level level, net.minecraft.world.phys.Vec3 pos) {
+                return levelAt(level, pos.x, pos.y, pos.z);
+            }
+
+            @Override
+            public float levelAt(net.minecraft.world.level.Level level, double x, double y, double z) {
+                // every block light read of the client's world comes here (Xaero's map writer reads one a map pixel): no
+                // light published is an answer at once, before the mode is asked (0.12.2)
+                if (ENGINE.lights().isEmpty() || !drawing()) return 0f;
+                return ENGINE.levelAt(x, y, z);
+            }
+        });
         // a page of the client keys in Embeddium's video settings (0.6.0)
         if (ModList.get().isLoaded("embeddium")) net.cama.livelylighting.client.EmbeddiumOptions.register();
         MinecraftForge.EVENT_BUS.addListener(SpotBeams::render);

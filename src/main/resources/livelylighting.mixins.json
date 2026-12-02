@@ -17,7 +17,9 @@
     "client.EntityRendererLightMixin",
     "client.WorldSliceLightMixin",
     "client.ClientLevelShipLampsMixin",
-    "client.ClientPacketListenerShipChunksMixin"
+    "client.ClientPacketListenerShipChunksMixin",
+    "client.ItemInHandRendererLaserMixin",
+    "client.PointBlankGunBonesMixin"
   ],
   "injectors": {
     "defaultRequire": 1

@@ -74,6 +74,11 @@ public final class GameplayLights {
     /** The client's answer for its own level (what it draws), set by the client module. */
     public interface ClientAnswer {
         float levelAt(Level level, Vec3 pos);
+
+        /** The same at a point given by its coordinates (0.12.2: the world's block light reads make no vector). */
+        default float levelAt(Level level, double x, double y, double z) {
+            return levelAt(level, new Vec3(x, y, z));
+        }
     }
 
     private static final int ENTITY_SCAN_TICKS = 4;
@@ -92,6 +97,12 @@ public final class GameplayLights {
     private static volatile @Nullable ClientAnswer clientAnswer;
     private static final Map<LevelLightEngine, ServerLevel> SERVER_ENGINES = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<LevelLightEngine, Level> CLIENT_ENGINES = Collections.synchronizedMap(new WeakHashMap<>());
+    /**
+     * The client's level and its light engine, the last one loaded (0.12.2): the client's block light reads (one a map pixel
+     * for Xaero's world map writer) find their level by this one comparison instead of the two synchronized maps.
+     */
+    private record ClientPair(LevelLightEngine engine, Level level) {}
+    private static volatile @Nullable ClientPair clientPair;
     private static final Map<ResourceKey<Level>, Dim> DIMS = new ConcurrentHashMap<>();
     private static final Src[] NONE = new Src[0];
 
@@ -264,7 +275,10 @@ public final class GameplayLights {
     public static void init() {
         MinecraftForge.EVENT_BUS.addListener((LevelEvent.Load e) -> {
             if (e.getLevel() instanceof ServerLevel level) SERVER_ENGINES.put(level.getLightEngine(), level);
-            else if (e.getLevel() instanceof Level level && level.isClientSide) CLIENT_ENGINES.put(level.getLightEngine(), level);
+            else if (e.getLevel() instanceof Level level && level.isClientSide) {
+                CLIENT_ENGINES.put(level.getLightEngine(), level);
+                clientPair = new ClientPair(level.getLightEngine(), level);
+            }
         });
         MinecraftForge.EVENT_BUS.addListener((LevelEvent.Unload e) -> {
             if (e.getLevel() instanceof ServerLevel level) {
@@ -272,6 +286,8 @@ public final class GameplayLights {
                 DIMS.remove(level.dimension());
             } else if (e.getLevel() instanceof Level level) {
                 CLIENT_ENGINES.remove(level.getLightEngine());
+                ClientPair pair = clientPair;
+                if (pair != null && pair.level == level) clientPair = null;
             }
         });
         MinecraftForge.EVENT_BUS.addListener(GameplayLights::onLevelTick);
@@ -572,13 +588,18 @@ public final class GameplayLights {
 
     /** The dynamic light at a block for a light engine: a server level's from this tick's sources, a client level's from what it draws. */
     public static int levelAt(LevelLightEngine engine, BlockPos pos) {
+        ClientPair pair = clientPair;
+        if (pair != null && pair.engine == engine) {
+            ClientAnswer c = clientAnswer;
+            return c == null ? 0 : (int) c.levelAt(pair.level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+        }
         ServerLevel server = SERVER_ENGINES.get(engine);
         if (server != null) return (int) levelAt(server, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
         if (CLIENT_ENGINES.isEmpty()) return 0;
         Level client = CLIENT_ENGINES.get(engine);
         ClientAnswer c = clientAnswer;
         if (client == null || c == null) return 0;
-        return (int) c.levelAt(client, Vec3.atCenterOf(pos));
+        return (int) c.levelAt(client, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
     }
 
     /**
@@ -588,6 +609,12 @@ public final class GameplayLights {
      * don't read this layer).
      */
     public static boolean wrapsEngine(LevelLightEngine engine) {
+        ClientPair pair = clientPair;
+        if (pair != null && pair.engine == engine) {
+            if (clientAnswer == null) return false;
+            LivelyConfig config = LivelyConfig.get();
+            return config.enable && config.client.world_light;
+        }
         if (SERVER_ENGINES.containsKey(engine)) return active(LivelyConfig.get());
         if (clientAnswer == null || CLIENT_ENGINES.isEmpty() || !CLIENT_ENGINES.containsKey(engine)) return false;
         LivelyConfig config = LivelyConfig.get();

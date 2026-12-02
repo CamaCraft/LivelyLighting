@@ -76,10 +76,21 @@ public final class ClientLightMode {
         return has;
     }
 
+    /**
+     * The setting as read and its trimmed lower case (0.12.2): {@link #drawsOwnLight} is asked for every block light read of
+     * the client's world, and lowercased the setting each time. Kept while the setting is the same string.
+     */
+    private static volatile String[] rendererCache = {"auto", "auto"};
+
     /** The renderer asked for: {@code auto}, {@code shader}, {@code lightmap} or {@code off}. */
     public static String renderer() {
         String r = FORCED_RENDERER != null ? FORCED_RENDERER : LivelyConfig.get().client.renderer;
-        return r == null ? "auto" : r.trim().toLowerCase(Locale.ROOT);
+        if (r == null) return "auto";
+        String[] cache = rendererCache;
+        if (cache[0] == r) return cache[1];
+        String lower = r.trim().toLowerCase(Locale.ROOT);
+        rendererCache = new String[]{r, lower};
+        return lower;
     }
 
     /** The forced level of an entity (/ll add), or null. */

@@ -94,6 +94,15 @@ public class LivelyConfig {
     // and re-ignites on approach). Applied on top of the view-distance cap; keep
     // it well above the lod distances or lights visibly pop at night.
     public int light_cull_distance = 0;
+    // Lasers seen from afar (0.12.2): a lit laser held by a player (or by a mob, an armor stand or another body) whose holder a
+    // player's client can't see, beyond the server's entity range, is sent to that player as a line to draw, so a beam pointed
+    // across the land shows to whoever it passes. Every far_laser_interval ticks, to each player with the mod whose view the
+    // beam passes within far_laser_view blocks, the nearest far_lasers_per_player of them; a holder that hasn't moved or turned
+    // is sent again only every 100 ticks. Nothing is looked at or sent while nobody holds a lit laser. Read by the server.
+    public boolean far_lasers = true;
+    public int far_laser_interval = 5;
+    public int far_lasers_per_player = 16;
+    public int far_laser_view = 512;
 
     public boolean auto_detect_block_light = true;
     public List<String> auto_detect_blacklist = new ArrayList<>(Arrays.asList(
@@ -229,6 +238,8 @@ public class LivelyConfig {
         // A light held in the hand nods with the walk, 0 to 1 (0.12.1): the share of the view's walking bob its direction
         // follows. Nothing while this client's own View Bobbing is off, for any player's light.
         public double hand_bob = 0.33;
+        // Draws the lasers the server tells of whose holders this client can't see (0.12.2, far_lasers on the server).
+        public boolean far_laser_beams = true;
         // A server without Lively Lighting (a vanilla server, another pack) says nothing about a mode: on, this client
         // draws the light it can see anyway (its own and other players' held items, burning mobs, ships' lamps), as other
         // dynamic lighting mods do; off, nothing is drawn there. A server with an older Lively Lighting places blocks and

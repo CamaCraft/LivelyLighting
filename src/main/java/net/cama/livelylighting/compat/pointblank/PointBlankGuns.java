@@ -115,6 +115,7 @@ public final class PointBlankGuns {
     }
 
     private static final Map<UUID, Bucket> BUCKETS = new ConcurrentHashMap<>();
+    private static long lastNothingWarn = Long.MIN_VALUE / 2;
 
     /**
      * A player's client asked to switch the light on the gun in its main hand (server thread). The message is a client's word: the
@@ -127,7 +128,17 @@ public final class PointBlankGuns {
         if (!isGun(gun) || gun.getTag() == null) return;
         CompoundTag copy = gun.getTag().copy();
         CompoundTag light = switchableIn(copy);
-        if (light == null) return;
+        if (light == null) {
+            // the client found a switchable light (its own definitions) and this server none: say so, once in a while (0.12.2)
+            long now = player.level().getGameTime();
+            if (now - lastNothingWarn > 6000) {
+                lastNothingWarn = now;
+                LOGGER.warn("Lively Lighting: {} asked to switch the light on {}, but nothing mounted on it is switchable on this server "
+                        + "(switchable here: {}; the item definitions in config/livelylighting/item_definitions that ask an attachment for \"on\" "
+                        + "make one switchable)", player.getGameProfile().getName(), gun.getItem(), switchable());
+            }
+            return;
+        }
         boolean on = !light.getBoolean("on");
         light.putBoolean("on", on);
         gun.setTag(copy);

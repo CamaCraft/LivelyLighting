@@ -30,6 +30,8 @@ public final class GunLightKeys {
     private static CompoundTag seenTag;
     private static int seenVersion = -1;
     private static boolean seenSwitchable;
+    private static boolean wasDown;
+    private static long lastHint = Long.MIN_VALUE / 2;
 
     private GunLightKeys() {}
 
@@ -50,8 +52,19 @@ public final class GunLightKeys {
         }
         if (!seenSwitchable) return;
         CamafyChannel net = GunLightNet.channel();
-        // a server without the channel has nothing to switch: the key is left to the game
-        if (net == null || mc.getConnection() == null || !net.raw().isRemotePresent(mc.getConnection().getConnection())) return;
+        // a server without the channel has nothing to switch: the key is left to the game, and a press says why (0.12.2: the
+        // key did nothing at all on a server without Lively Lighting 0.12.1, and Point Blank swallows it for most guns)
+        if (net == null || mc.getConnection() == null || !net.raw().isRemotePresent(mc.getConnection().getConnection())) {
+            boolean down = mc.options.keySwapOffhand.isDown();
+            long now = player.level().getGameTime();
+            if (down && !wasDown && now - lastHint > 100) {
+                lastHint = now;
+                player.displayClientMessage(Component.literal("This server can't switch gun lights (it needs Lively Lighting 0.12.1 or newer)")
+                        .withStyle(ChatFormatting.GRAY), true);
+            }
+            wasDown = down;
+            return;
+        }
         int presses = 0;
         while (mc.options.keySwapOffhand.consumeClick()) presses++;
         for (int i = 0; i < Math.min(2, presses); i++) net.toServer(new GunLightNet.Switch());

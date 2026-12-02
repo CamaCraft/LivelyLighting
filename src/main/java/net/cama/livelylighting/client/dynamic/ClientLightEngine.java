@@ -525,27 +525,34 @@ public final class ClientLightEngine {
 
     /** The dynamic light (0 to 15) this client's lights give a world position, for Camafy's DynamicLights.lightAt. */
     public float levelAt(Vec3 pos) {
+        return levelAt(pos.x, pos.y, pos.z);
+    }
+
+    /** {@link #levelAt(Vec3)} at a point given by its coordinates (0.12.2). */
+    public float levelAt(double x, double y, double z) {
         List<DynamicLight> all = lights;
+        if (all.isEmpty()) return 0f;
         double best = 0;
         if (all.size() >= INDEX_FROM) {
-            // many lights: only the ones whose reach touches this 16-block column (0.6.6)
+            // only the lights whose reach touches this 16-block column (0.6.6; for any number of lights since 0.12.2)
             Columns columns = index;
             if (columns == null || columns.of != all) index = columns = new Columns(all);
-            DynamicLight[] near = columns.at(pos.x, pos.z);
+            if (columns.none) return 0f;
+            DynamicLight[] near = columns.at(x, z);
             if (near != null) {
                 for (DynamicLight light : near) {
-                    double l = light.levelAt(pos.x, pos.y, pos.z);
+                    double l = light.levelAt(x, y, z);
                     if (l > best) best = l;
                 }
             }
             for (DynamicLight light : columns.wide) {
-                double l = light.levelAt(pos.x, pos.y, pos.z);
+                double l = light.levelAt(x, y, z);
                 if (l > best) best = l;
             }
             return (float) Math.min(15, best);
         }
         for (DynamicLight light : all) {
-            double l = light.levelAt(pos.x, pos.y, pos.z);
+            double l = light.levelAt(x, y, z);
             if (l > best) best = l;
         }
         return (float) Math.min(15, best);
@@ -554,9 +561,11 @@ public final class ClientLightEngine {
     /**
      * From this many lights on, {@link #levelAt} looks the lights up by column (0.6.6): the game asks the client's raw
      * brightness some hundreds of times a frame, and every question went through every light (a tenth of the render thread
-     * with 256 lights). {@code -Dlivelylighting.lightIndexFrom=100000} for the way before.
+     * with 256 lights). Since 0.12.2 from the first light: the world's block light layer is asked once a map pixel by Xaero's
+     * map writer, and most of those places are out of every light's reach. {@code -Dlivelylighting.lightIndexFrom=100000}
+     * for the way before 0.6.6, {@code 24} for the way before 0.12.2.
      */
-    private static final int INDEX_FROM = Math.max(1, Integer.getInteger("livelylighting.lightIndexFrom", 24));
+    private static final int INDEX_FROM = Math.max(1, Integer.getInteger("livelylighting.lightIndexFrom", 1));
     private volatile Columns index;
 
     /** The lights of one tick by the 16-block columns their reach touches; built at the tick's first question. */
@@ -566,11 +575,18 @@ public final class ClientLightEngine {
         final List<DynamicLight> wide = new ArrayList<>(0);
         private final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<DynamicLight[]> cells = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
 
+        /** No light of the tick gives light to anything that asks (0.12.2): only absorbers, world lamps for ships, dark lights. */
+        final boolean none;
+
         Columns(List<DynamicLight> lights) {
             of = lights;
             it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<List<DynamicLight>> lists = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
             for (DynamicLight light : lights) {
-                double reach = Math.max(0.0, light.range);
+                // what DynamicLight.levelAt answers 0 for everywhere is left out (0.12.2)
+                if (!(light.level > 0f) || light.kind == DynamicLight.Kind.WORLD_LAMP
+                        || net.cama.livelylighting.dynamiclighting.engine.LightData.isAbsorber(light.rgb)) continue;
+                // a point light's falloff ends at its level (by its stretch), a beam's at its range (0.12.2: the range alone before)
+                double reach = Math.max(0.0, Math.min(light.range, light.reach()));
                 if (!(reach <= 128.0)) {
                     wide.add(light);
                     continue;
@@ -581,6 +597,7 @@ public final class ClientLightEngine {
                 }
             }
             for (var e : lists.long2ObjectEntrySet()) cells.put(e.getLongKey(), e.getValue().toArray(new DynamicLight[0]));
+            none = cells.isEmpty() && wide.isEmpty();
         }
 
         @Nullable
@@ -745,6 +762,13 @@ public final class ClientLightEngine {
                 Vec3 d = ship.dirToWorld(local);
                 return d == null ? local : d;
             };
+        } else if (shape == LightShape.LASER && entity instanceof net.minecraft.world.entity.decoration.ArmorStand stand) {
+            // an armor stand's beam points and starts where its item is drawn (0.12.2): its arm's pose, its body's yaw and any
+            // turn the stand is drawn with; it pointed along the head's yaw, which a placed stand never sets
+            final int standSide = laserSide(entity, slot);
+            final DynamicLight.Mover body = mover;
+            direction = pt -> HeldPoses.standAxis(stand, standSide, pt, ship);
+            mover = pt -> HeldPoses.standLens(stand, standSide, pt, ship, body);
         } else if (shape == LightShape.SPOT || shape == LightShape.LASER) {
             // a light in the hand trails a quick turn and nods with the walk (0.12.1), by the viewer's own settings
             boolean hand = HandAim.inHand(entity, slot);
@@ -765,6 +789,19 @@ public final class ClientLightEngine {
                 direction = pt -> HandAim.local(local, Math.min(1.0f, pt), sway, bob);
             } else {
                 direction = pt -> entity instanceof LivingEntity ? entity.getViewVector(pt) : entity.getLookAngle();
+            }
+            if (shape == LightShape.SPOT && hand && stack != null && entity instanceof LivingEntity
+                    && net.cama.livelylighting.compat.pointblank.PointBlankGuns.isGun(stack)) {
+                // a light on a Point Blank gun shines from its attachment under the barrel as the gun is drawn (0.12.3,
+                // compat.pointblank.GunPoses); from the eye where that isn't known yet or sits inside a block (a wall the
+                // holder stands against), where the light would be shut in
+                HeldPoses.want(entity);
+                final int gunSide = laserSide(entity, slot);
+                final DynamicLight.Mover atEye = mover;
+                mover = pt -> {
+                    Vec3 lens = HeldPoses.origin(entity, gunSide, pt);
+                    return lens != null && open(entity.level(), lens) ? lens : atEye.at(pt);
+                };
             }
         } else if (ship != null && entity instanceof ItemFrame frame && config.client.frames_on_ships_are_headlights
                 && (frame instanceof net.minecraft.world.entity.decoration.GlowItemFrame || config.client.plain_frames_are_headlights)) {
@@ -806,11 +843,16 @@ public final class ClientLightEngine {
         // whoever holds a beam is drawn a little lit in its colour (0.6.5, client.spot_holder_glow): the beam points away from them
         boolean absorbs = net.cama.livelylighting.dynamiclighting.engine.LightData.isAbsorber(rgb);
         if (shape == LightShape.LASER && direction != null) {
+            // its holder's drawn item is caught while a laser is carried (0.12.2, HeldPoses)
+            HeldPoses.want(entity);
             // a laser (0.12.0): its light is a small one where the beam lands, traced each frame; the beam is drawn by Laser
             Laser laser = new Laser(entity, mover, direction, range, laserSide(entity, slot), wanted > 0, rgb);
-            float reach = (float) Math.max(0.5, Math.min(Math.min(8.0, config.client.laser_spot_reach), level));
-            DynamicLight landing = new DynamicLight(key, kind, laser::spot, null, level, rgb, LightShape.POINT, 0f, reach, falloff,
-                    -1, 0f, null, reach / level);
+            // behind stained glass the spot's light takes the colour the beam has there, and tinted glass dims it (0.12.2)
+            int landRgb = wanted > 0 ? laser.landingRgb(rgb) : rgb;
+            float landLevel = wanted > 0 ? Math.max(0.5f, level * laser.landingShare()) : level;
+            float reach = (float) Math.max(0.5, Math.min(Math.min(8.0, config.client.laser_spot_reach), landLevel));
+            DynamicLight landing = new DynamicLight(key, kind, laser::spot, null, landLevel, landRgb, LightShape.POINT, 0f, reach, falloff,
+                    -1, 0f, null, reach / landLevel);
             landing.laser = laser;
             out.add(landing);
             return true;
@@ -872,6 +914,14 @@ public final class ClientLightEngine {
         if (!(entity instanceof LivingEntity living) || (slot != 1 && slot != 2)) return 0;
         boolean right = living.getMainArm() == net.minecraft.world.entity.HumanoidArm.RIGHT;
         return (slot == 1) == right ? 1 : -1;
+    }
+
+    /** Whether light can start at a place: its block lets light through (a loaded chunk's block only; nothing is loaded). */
+    private static boolean open(net.minecraft.world.level.Level level, Vec3 at) {
+        net.minecraft.core.BlockPos pos = net.minecraft.core.BlockPos.containing(at);
+        if (!level.isLoaded(pos)) return false;
+        net.minecraft.world.level.block.state.BlockState state = level.getBlockState(pos);
+        return state.isAir() || !state.canOcclude();
     }
 
     /** A headlight's spill is a light of its own beside the beam. */
