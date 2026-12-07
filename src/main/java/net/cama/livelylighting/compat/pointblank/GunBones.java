@@ -38,7 +38,7 @@ public final class GunBones {
                     bone.getName(), ctx, body.getId(), lens[0], lens[1], lens[2], raw.x, raw.y, raw.z, tip.x, tip.y, tip.z, clip.x, clip.y, clip.z, clip.w,
                     p.m00(), p.m11(), p.m23(), p.m32(), p.m33(), mv.m30(), mv.m31(), mv.m32(), mv.m00(), GunPoses.holderName());
         }
-        HeldPoses.store(body, ctx, pose.last().pose(), lens[0], lens[1], lens[2]);
+        HeldPoses.store(body, ctx, pose.last().pose(), lens[0], lens[1], lens[2], true);
     }
 
     /** {@code -Dlivelylighting.gunPoseDebug=true}: one line in sixty catches to the log (the pose, the projection, the hand). */

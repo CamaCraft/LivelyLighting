@@ -802,6 +802,12 @@ public final class ClientLightEngine {
                     Vec3 lens = HeldPoses.origin(entity, gunSide, pt);
                     return lens != null && open(entity.level(), lens) ? lens : atEye.at(pt);
                 };
+                // and along the barrel as the gun is drawn (0.12.4, HeldPoses.gunAxis): it sways, bobs and is lowered with the gun
+                final DynamicLight.Mover look = direction;
+                direction = pt -> {
+                    Vec3 barrel = HeldPoses.gunAxis(entity, gunSide, pt);
+                    return barrel != null ? barrel : look.at(pt);
+                };
             }
         } else if (ship != null && entity instanceof ItemFrame frame && config.client.frames_on_ships_are_headlights
                 && (frame instanceof net.minecraft.world.entity.decoration.GlowItemFrame || config.client.plain_frames_are_headlights)) {
@@ -862,8 +868,11 @@ public final class ClientLightEngine {
         // a headlight on a ship (0.7.1): its frame is drawn lit, and a dim light round it shows the ship it is on
         float spill = headlight && !absorbs ? Math.min(Math.max(0, Math.min(15, config.client.headlight_spill)), level) : 0f;
         if (spill > 0f) holderGlow = spill;
-        out.add(new DynamicLight(key, kind, mover, direction, level, rgb, shape, cone, Math.max(stretch < 1f ? 0.5f : 1f, range), falloff,
-                holderGlow > 0f ? entity.getId() : -1, holderGlow, stretch == 1f ? fadeFrames : null, stretch));
+        DynamicLight held = new DynamicLight(key, kind, mover, direction, level, rgb, shape, cone, Math.max(stretch < 1f ? 0.5f : 1f, range), falloff,
+                holderGlow > 0f ? entity.getId() : -1, holderGlow, stretch == 1f ? fadeFrames : null, stretch);
+        // a spot's focus, the fully lit share of its cone (0.12.4, a definition's "focus")
+        if (shape == LightShape.SPOT && !headlight) held.focus = data.focus;
+        out.add(held);
         if (spill > 0f) {
             // a level lost over less than a block: bright at the frame, gone a few blocks on (0.7.2: it reached as far as its level)
             float reach = (float) Math.max(0.5, Math.min(spill, config.client.headlight_spill_reach));

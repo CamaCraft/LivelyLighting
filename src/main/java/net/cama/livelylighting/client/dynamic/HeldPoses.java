@@ -57,6 +57,11 @@ import java.util.WeakHashMap;
 public final class HeldPoses {
     /** The switch, read once a frame (so a test can flip it while the game runs). */
     static volatile boolean ON = !"false".equalsIgnoreCase(System.getProperty("livelylighting.laserFromItem"));
+    /**
+     * A Point Blank gun's laser and light go along its barrel as drawn (0.12.4, {@link #gunAxis}); off
+     * ({@code -Dlivelylighting.gunBeamAlongBarrel=false}, read once a frame) they point where the holder looks, as before.
+     */
+    static volatile boolean ALONG_BARREL = !"false".equalsIgnoreCase(System.getProperty("livelylighting.gunBeamAlongBarrel"));
     /** First-person catches older than this many frames are not used (the hand isn't drawn: F1, a gun's own renderer). */
     private static final int FIRST_PERSON_FRAMES = 4;
     /** Ticks a body stays wanted after its laser was last seen. */
@@ -84,6 +89,7 @@ public final class HeldPoses {
         if (matricesFrame == frame) return;
         matricesFrame = frame;
         ON = !"false".equalsIgnoreCase(System.getProperty("livelylighting.laserFromItem"));
+        ALONG_BARREL = !"false".equalsIgnoreCase(System.getProperty("livelylighting.gunBeamAlongBarrel"));
         new Matrix4f(event.getProjectionMatrix()).invert(INV_PROJECTION);
         // the level's pose stack at its first stage is the view's turn alone (the camera's pitch, yaw and any roll)
         new Matrix3f().set(event.getPoseStack().last().pose()).invert(INV_VIEW);
@@ -132,12 +138,20 @@ public final class HeldPoses {
         /** For a body on a ship: the lens and the axis in the ship's own frame. */
         long shipId = Long.MIN_VALUE;
         double sx, sy, sz, sax, say, saz;
+        /** Caught from a Point Blank gun's attachment (0.12.4): its axis is the barrel's, which the beam then follows. */
+        boolean gun;
     }
 
     private static final class Screen {
         /** The frame it was caught in; never caught: far enough back that {@code frame - this} can't overflow. */
         long frame = -1_000_000L;
         float x, y, depth;
+        /**
+         * A Point Blank gun's (0.12.4): the lens and a point a model unit further along the barrel, on the screen with their depth
+         * (normalised device coordinates of the hand's projection), from which the barrel's way is worked out in the world's view.
+         */
+        boolean gun, axis;
+        float z, ax, ay, az;
     }
 
     private static final Long2ObjectOpenHashMap<Caught> CAUGHT = new Long2ObjectOpenHashMap<>();
@@ -178,6 +192,14 @@ public final class HeldPoses {
      * render thread only, while the item is drawn. Nothing for a body that carries no laser or light ({@link #want}).
      */
     public static void store(LivingEntity entity, ItemDisplayContext ctx, Matrix4f m, float lx, float ly, float lz) {
+        store(entity, ctx, m, lx, ly, lz, false);
+    }
+
+    /**
+     * As {@link #store(LivingEntity, ItemDisplayContext, Matrix4f, float, float, float)}; {@code gun}: caught from a Point Blank
+     * gun's attachment (0.12.4), whose -z is the barrel's way: the beam then goes along it ({@link #gunAxis}).
+     */
+    public static void store(LivingEntity entity, ItemDisplayContext ctx, Matrix4f m, float lx, float ly, float lz, boolean gun) {
         if (!ON || entity == null || !wanted(entity)) return;
         boolean first = ctx == ItemDisplayContext.FIRST_PERSON_RIGHT_HAND || ctx == ItemDisplayContext.FIRST_PERSON_LEFT_HAND;
         if (!first && ctx != ItemDisplayContext.THIRD_PERSON_RIGHT_HAND && ctx != ItemDisplayContext.THIRD_PERSON_LEFT_HAND) return;
@@ -196,6 +218,21 @@ public final class HeldPoses {
             // attachment 3.3 blocks deep), so the beam starts on the ray to that place at most a block from the eyes (0.12.3);
             // the game's own held items are drawn nearer and keep their depth
             s.depth = Math.min(-tip.z, FIRST_PERSON_DEPTH);
+            s.z = clip.z / clip.w;
+            s.gun = gun;
+            s.axis = false;
+            if (gun) {
+                // a model unit further along the barrel, through the same hand projection: the barrel's way is worked out from the
+                // two places in this frame's view of the world, so the beam lines up with the barrel on the screen (0.12.4)
+                Vector4f along = eye.transform(TIP2.set(lx, ly, lz - 1f, 1f));
+                Vector4f clip2 = RenderSystem.getProjectionMatrix().transform(CLIP2.set(along));
+                if (clip2.w > 1.0e-6f && along.z < -1.0e-3f) {
+                    s.ax = clip2.x / clip2.w;
+                    s.ay = clip2.y / clip2.w;
+                    s.az = clip2.z / clip2.w;
+                    s.axis = true;
+                }
+            }
             s.frame = frame;
             version++;
             return;
@@ -228,6 +265,7 @@ public final class HeldPoses {
         c.bz = Mth.lerp(pt, entity.zOld, entity.getZ());
         c.bodyYaw = Mth.rotLerp(pt, entity.yBodyRotO, entity.yBodyRot);
         c.shipId = Long.MIN_VALUE;
+        c.gun = gun;
         ShipRef ship = Ships.available() ? Ships.managing(entity) : null;
         if (ship != null) {
             Matrix4d toShip = ship.worldToShip(ShipRef.Pose.RENDER);
@@ -247,7 +285,7 @@ public final class HeldPoses {
     }
 
     /** Scratch vectors for {@link #store} (the render thread only): nothing allocated per catch. */
-    private static final Vector4f TIP = new Vector4f(), CLIP = new Vector4f();
+    private static final Vector4f TIP = new Vector4f(), CLIP = new Vector4f(), TIP2 = new Vector4f(), CLIP2 = new Vector4f();
     private static final Matrix4f MV = new Matrix4f();
     /** How far from the eyes a held item's lens can be drawn in third person (blocks); a catch further off is refused. */
     private static final float MAX_REACH = 3f;
@@ -317,6 +355,62 @@ public final class HeldPoses {
             return ship.dirToWorld(new Vec3(c.sax, c.say, c.saz));
         }
         return carried(holder, c, pt, c.ax, c.ay, c.az, false);
+    }
+
+    /**
+     * The way a Point Blank gun's barrel points as it is drawn (0.12.4): the beam of its laser and the light of its flashlight go
+     * along it, swaying, bobbing, recoiling and sprinting with the gun as the viewer sees it, from wherever the attachment is drawn
+     * ({@link #origin}). The local player's own gun in first person: the lens and a point further along the barrel, caught on the
+     * screen through the hand's own projection (Point Blank draws it large, deep and at a field of view of its own), put into this
+     * frame's view of the world with the world's projection (as Point Blank places its own muzzle flashes), so the beam lines up
+     * with the barrel on the screen. Any body in third person: the attachment's axis as drawn in the world. Null where no gun
+     * attachment was caught lately (the beam then points where its holder looks) or with {@code -Dlivelylighting.gunBeamAlongBarrel=false}.
+     */
+    @Nullable
+    public static Vec3 gunAxis(Entity holder, int side, float pt) {
+        if (!ON || !ALONG_BARREL || holder == null || side == 0) return null;
+        Minecraft mc = Minecraft.getInstance();
+        if (holder == mc.player && mc.getCameraEntity() == holder && !mc.gameRenderer.getMainCamera().isDetached()) {
+            Screen s = FIRST[side > 0 ? 0 : 1];
+            if (!matricesReady || !s.gun || !s.axis || s.frame < 0 || frame - s.frame > FIRST_PERSON_FRAMES) return null;
+            Vector3f a = eyePoint(s.x, s.y, s.z, P1), b = eyePoint(s.ax, s.ay, s.az, P2);
+            if (a == null || b == null) return null;
+            Vector3f d = INV_VIEW.transform(b.sub(a));
+            float l = d.length();
+            return l < 1.0e-6f ? null : new Vec3(d.x / l, d.y / l, d.z / l);
+        }
+        Caught c = CAUGHT.get(key(holder, side));
+        if (c == null || !c.gun) return null;
+        Vec3 barrel = axis(holder, side, pt);
+        if (barrel == null || !(holder instanceof LivingEntity body)) return barrel;
+        // Point Blank turns a gun to its holder's aim through its own state for that player (Player Animator's third-person
+        // poses); a body it never poses holds the gun hanging from the arm (a Camafy NPC, shown to clients as a player: its
+        // barrel pointed at its feet, 80 degrees off its look in pb_gun_sway). In third person the barrel's way is taken within
+        // 40 degrees of the holder's look (Point Blank's sprint pose is 29 off), the look past 60, blended between
+        Vec3 look = body.getViewVector(pt);
+        double cos = barrel.dot(look);
+        if (cos >= COS_BARREL_FULL) return barrel;
+        if (cos <= COS_BARREL_NONE) return null;
+        double t = (cos - COS_BARREL_NONE) / (COS_BARREL_FULL - COS_BARREL_NONE);
+        t = t * t * (3.0 - 2.0 * t);
+        Vec3 mixed = look.scale(1.0 - t).add(barrel.scale(t));
+        double l = mixed.length();
+        return l < 1.0e-6 ? null : mixed.scale(1.0 / l);
+    }
+
+    /** Within this angle of its holder's look a third-person barrel is followed whole (cos 40 degrees), past the next not at all (60). */
+    private static final double COS_BARREL_FULL = Math.cos(Math.toRadians(40.0)), COS_BARREL_NONE = Math.cos(Math.toRadians(60.0));
+
+    /** Scratch for {@link #gunAxis} (the render thread). */
+    private static final Vector3f P1 = new Vector3f(), P2 = new Vector3f();
+    private static final Vector4f NDC = new Vector4f();
+
+    /** A place of the screen with its depth (normalised device coordinates) in the view's space of this frame, or null. */
+    @Nullable
+    private static Vector3f eyePoint(float nx, float ny, float nz, Vector3f out) {
+        Vector4f v = INV_PROJECTION.transform(NDC.set(nx, ny, nz, 1f));
+        if (Math.abs(v.w) < 1.0e-9f) return null;
+        return out.set(v.x / v.w, v.y / v.w, v.z / v.w);
     }
 
     /**

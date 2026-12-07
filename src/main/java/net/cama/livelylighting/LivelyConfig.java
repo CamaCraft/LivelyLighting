@@ -170,6 +170,13 @@ public class LivelyConfig {
     // holder sneaks (0.11.0): the client takes the notch from the hotbar and asks the server, which moves the step on the
     // stack's tag, so every client draws the same cone. Read on both sides; off on the server, no notch is taken.
     public boolean beam_zoom = true;
+    // A light switched on and off by its tag in the hand (0.12.4): the flashlight and laser pointer a script switches, a light
+    // or laser on a Point Blank gun switched with the swap-hands key) clicks for its holder and everyone near, played by the
+    // server when the switch happens (the item stays in the same slot and its light comes or goes). "sound_id:volume:pitch",
+    // empty for none; an item definition's "toggle_sound" / "toggle_sound_off" overrides them for its light.
+    public boolean toggle_sounds = true;
+    public String toggle_sound_on = "minecraft:block.lever.click:0.5:1.5";
+    public String toggle_sound_off = "minecraft:block.lever.click:0.5:1.15";
     // Dynamic light counts as the world's own light on the server (0.6.0): mob spawning, snow and ice melting, crops
     // and anything else that asks how bright a place is, as the light blocks gave it. A point light of each source's
     // level losing a level per block, from carried, worn and burning lights and other mods' lights. Idle in
@@ -430,7 +437,10 @@ public class LivelyConfig {
             "minecraft:dragon_fireball|15",
             "minecraft:shulker_bullet|10",
             "minecraft:eye_of_ender|10",
-            "minecraft:end_crystal|15"
+            "minecraft:end_crystal|15",
+            // Spelunkery's thrown glowstick (0.12.4): lit in flight as the placed glowstick is; its dye's colour comes from
+            // Colorful Lighting's entities.json (the entity's GlowstickColor)
+            "spelunkery:glowstick|14"
     );
 
     // Static Access

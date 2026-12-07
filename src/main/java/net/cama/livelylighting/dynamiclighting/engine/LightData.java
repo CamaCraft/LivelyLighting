@@ -40,6 +40,27 @@ public class LightData {
      */
     @org.jetbrains.annotations.Nullable
     public final net.cama.livelylighting.source.BeamZoom zoom;
+    /**
+     * A spot's focus (0.12.4, {@code "focus"} in an item definition): its fully lit inner angle as a share of {@link #coneDegrees},
+     * 0.05 (a soft beam that dims from its middle out) to 1 (a hard-edged disc); {@link LightShape#INNER_SHARE} by default.
+     */
+    public float focus = LightShape.INNER_SHARE;
+    /**
+     * The sounds of switching this light on and off by its tag (0.12.4, {@code "toggle_sound"} and {@code "toggle_sound_off"} in
+     * an item definition, {@code source.LightSwitches}); null: the config's ({@code toggle_sound_on}, {@code toggle_sound_off}),
+     * an empty list: none.
+     */
+    @org.jetbrains.annotations.Nullable
+    public List<SoundData> toggleOn, toggleOff;
+
+    /** Copies what is set on a definition after it is made (focus, switch sounds) to a copy of it; the copy. */
+    private LightData carry(LightData to) {
+        to.focus = focus;
+        to.toggleOn = toggleOn;
+        to.toggleOff = toggleOff;
+        return to;
+    }
+
     /** This definition in each colour its stacks have named, made once a colour. */
     private final java.util.concurrent.ConcurrentHashMap<Integer, LightData> tinted = new java.util.concurrent.ConcurrentHashMap<>();
     /** This definition at each step of its zoom, made once a step. */
@@ -106,14 +127,14 @@ public class LightData {
 
     /** The same definition at another level (a fade, a forced level). */
     public LightData withLevel(int newLevel) {
-        return new LightData(newLevel, waterSensitive, particles, sounds, extinguishSounds, shape, coneDegrees, range, color, colorNbt, zoom);
+        return carry(new LightData(newLevel, waterSensitive, particles, sounds, extinguishSounds, shape, coneDegrees, range, color, colorNbt, zoom));
     }
 
     /** The same definition in another colour (the one a stack's tag names); itself for its own colour. */
     public LightData withColor(int newColor) {
         if (newColor == color) return this;
         if (tinted.size() > 512) tinted.clear(); // colours without end (a script cycling hues): start over
-        return tinted.computeIfAbsent(newColor, c -> new LightData(level, waterSensitive, particles, sounds, extinguishSounds, shape, coneDegrees, range, c, colorNbt, zoom));
+        return tinted.computeIfAbsent(newColor, c -> carry(new LightData(level, waterSensitive, particles, sounds, extinguishSounds, shape, coneDegrees, range, c, colorNbt, zoom)));
     }
 
     /**
@@ -134,7 +155,7 @@ public class LightData {
         if (at == null) {
             float cone = zoom.coneAt(step), reach = zoom.rangeAt(step);
             at = Float.compare(cone, coneDegrees) == 0 && Float.compare(reach, range) == 0 ? this
-                    : new LightData(level, waterSensitive, particles, sounds, extinguishSounds, shape, cone, reach, color, colorNbt, zoom);
+                    : carry(new LightData(level, waterSensitive, particles, sounds, extinguishSounds, shape, cone, reach, color, colorNbt, zoom));
             steps.compareAndSet(step, null, at);
             at = steps.get(step);
         }
@@ -156,6 +177,7 @@ public class LightData {
                shape == that.shape &&
                Float.compare(coneDegrees, that.coneDegrees) == 0 &&
                Float.compare(range, that.range) == 0 &&
+               Float.compare(focus, that.focus) == 0 &&
                color == that.color &&
                Objects.equals(colorNbt, that.colorNbt) &&
                Objects.equals(zoom, that.zoom) &&

@@ -84,8 +84,10 @@ public final class Laser {
     private Vec3 from = Vec3.ZERO;
     private Vec3 to = Vec3.ZERO;
     private boolean landed;
-    /** The eye and the beam's direction at the last trace. */
+    /** The eye and the beam's direction at the last trace (a gun's: its lens and its barrel's way, 0.12.4). */
     private Vec3 eyeAt = Vec3.ZERO, dirAt = new Vec3(0, 0, 1);
+    /** Whether the last trace went along a Point Blank gun's barrel as drawn (0.12.4, {@link HeldPoses#gunAxis}). */
+    private boolean alongBarrel;
 
     // ---- what the beam passes (0.12.2), looked for once in this laser's tick -----------------------------------------------
     private boolean tintLooked;
@@ -151,8 +153,19 @@ public final class Laser {
         long tick = level.getGameTime();
         if (tick == tracedTick && pt == tracedPt) {
             // the holder's item may have been drawn since (0.12.2, HeldPoses): the beam starts at its lens as drawn now
-            if (holder != null && fromVersion != HeldPoses.version()) from = start(eyeAt, dirAt, pt);
-            return;
+            if (holder == null || fromVersion == HeldPoses.version()) return;
+            if (!alongBarrel) {
+                from = start(eyeAt, dirAt, pt);
+                return;
+            }
+            // a gun's beam goes along its barrel (0.12.4): traced again only when the gun was drawn turned or moved since
+            Vec3 axis = HeldPoses.gunAxis(holder, side, pt);
+            Vec3 lens = axis == null ? null : HeldPoses.origin(holder, side, pt);
+            if (axis != null && lens != null && axis.dot(dirAt) > 0.9999995 && lens.distanceToSqr(eyeAt) < 4.0e-4) {
+                fromVersion = HeldPoses.version();
+                from = lens;
+                return;
+            }
         }
         tracedTick = tick;
         tracedPt = pt;
@@ -160,6 +173,19 @@ public final class Laser {
         Vec3 d = direction.at(pt);
         if (d == null || d.lengthSqr() < 1.0e-8) d = holder != null ? holder.getLookAngle() : new Vec3(0, 0, 1);
         d = d.normalize();
+        // a Point Blank gun's laser goes along its barrel from the attachment, as the gun is drawn this frame (0.12.4): it sways,
+        // bobs, recoils and is lowered with the gun, and lands where the barrel points, as the viewer sees it held (first person
+        // for the holder, third person for everyone else); before, it went from the attachment to where the holder looked
+        alongBarrel = false;
+        if (holder != null) {
+            Vec3 axis = HeldPoses.gunAxis(holder, side, pt);
+            Vec3 lens = axis == null ? null : HeldPoses.origin(holder, side, pt);
+            if (lens != null) {
+                e = lens;
+                d = axis;
+                alongBarrel = true;
+            }
+        }
         boolean hit;
         Vec3 stop;
         // how far along the beam this client has blocks to look at (where the colouring glass can be)
@@ -183,14 +209,26 @@ public final class Laser {
             stop = e.add(d.scale(hit ? best : range));
             blocksTo = span == null ? 0.0 : Math.min(span[1], hit ? best : range);
         } else {
-            // the game's ray as far as this client holds chunks: past them it has no blocks, and would pass through
-            double held = loadedReach(level, e, d, range);
+            // the game's ray as far as this client holds chunks: past them it has no blocks, and would pass through; one ray for
+            // a beam that hasn't moved or turned (0.12.4, Clip): a tick's light, Colorful Lighting's tick and its frames asked
+            // the same beam's ray again and again
+            Clip clip = Clip.of(((long) holderId << 2) | (side + 1), tick, e, d, range);
+            double held;
+            if (clip.fresh) {
+                held = loadedReach(level, e, d, range);
+                Vec3 end = e.add(d.scale(held));
+                // aimed from the eye, as the crosshair is; blocks without a shape (grass, flowers), glass and liquids let it through
+                BlockHitResult block = level.clip(new ClipContext(e, end, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, holder));
+                clip.held = held;
+                clip.hit = block.getType() != HitResult.Type.MISS;
+                clip.at = block.getLocation();
+                clip.fresh = false;
+            }
+            held = clip.held;
+            hit = clip.hit;
             Vec3 end = e.add(d.scale(held));
-            // aimed from the eye, as the crosshair is; blocks without a shape (grass, flowers), glass and liquids let it through
-            BlockHitResult block = level.clip(new ClipContext(e, end, ClipContext.Block.VISUAL, ClipContext.Fluid.NONE, holder));
-            hit = block.getType() != HitResult.Type.MISS;
             if (hit) {
-                stop = block.getLocation();
+                stop = clip.at;
             } else if (held < range) {
                 // past the held chunks: Distant Horizons' terrain, as last answered (LaserFar); without it the beam ends here
                 double sky = skyReach(level, e, d, range);
@@ -238,6 +276,50 @@ public final class Laser {
     private static boolean stops(Entity entity) {
         return !entity.isSpectator() && entity.isPickable();
     }
+
+    /**
+     * The last block ray of each held beam (0.12.4): the same ray is answered from it while the beam starts at the same place
+     * and points the same way, for up to {@link #CLIP_TICKS} ticks (a block placed in a still beam's way shows that much later).
+     * A beam's light, Colorful Lighting's tick and its frames each asked for it: a spark profile of a player holding a laser had
+     * the game's ray (Valkyrien Skies' ship-aware clip) at 1.9 % of the render thread, three or four rays a tick for one beam.
+     * {@code -Dlivelylighting.laserClipCache=false} rays every time, as before. The render thread only.
+     */
+    private static final class Clip {
+        static final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<Clip> BY_BEAM = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+        static long pruned;
+        long tick;
+        double ex, ey, ez, dx, dy, dz, range;
+        boolean fresh = true, hit;
+        double held;
+        Vec3 at = Vec3.ZERO;
+
+        static Clip of(long key, long tick, Vec3 e, Vec3 d, double range) {
+            if ("false".equalsIgnoreCase(System.getProperty("livelylighting.laserClipCache"))) return new Clip();
+            if (tick - pruned > 200 || tick < pruned) {
+                pruned = tick;
+                BY_BEAM.long2ObjectEntrySet().removeIf(en -> tick - en.getValue().tick > 200 || en.getValue().tick > tick);
+            }
+            Clip c = BY_BEAM.get(key);
+            if (c == null) BY_BEAM.put(key, c = new Clip());
+            boolean same = !c.fresh && tick >= c.tick && tick - c.tick <= CLIP_TICKS && c.range == range
+                    && Math.abs(c.ex - e.x) < 1.0e-5 && Math.abs(c.ey - e.y) < 1.0e-5 && Math.abs(c.ez - e.z) < 1.0e-5
+                    && c.dx * d.x + c.dy * d.y + c.dz * d.z > 1.0 - 1.0e-10;
+            if (same) return c;
+            c.fresh = true;
+            c.tick = tick;
+            c.ex = e.x;
+            c.ey = e.y;
+            c.ez = e.z;
+            c.dx = d.x;
+            c.dy = d.y;
+            c.dz = d.z;
+            c.range = range;
+            return c;
+        }
+    }
+
+    /** How many ticks a still beam's block ray is kept. */
+    private static final int CLIP_TICKS = 4;
 
     /**
      * How far along the beam this client holds chunks, up to {@code max}: the columns are looked at eight blocks apart, and the
@@ -612,6 +694,9 @@ public final class Laser {
         Vec3 left = new Vec3(leftF.x(), leftF.y(), leftF.z()), up = new Vec3(upF.x(), upF.y(), upF.z());
         float pt = event.getPartialTick();
         Matrix4f pose = event.getPoseStack().last().pose();
+        // the frame's fog as the terrain has it at this pass (0.12.4): a weather's fog (More Weathers through Camafy), water,
+        // lava, blindness; the beam and its spots fade into it as the blocks round them do
+        FOG.take();
         Drawing drawing = new Drawing(pose, cam, left, up, pt, beams, opacity * weight, spread, weight);
         it.unimi.dsi.fastutil.ints.IntOpenHashSet drawn = far.isEmpty() ? null : new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
         for (DynamicLight light : lights) {
@@ -727,6 +812,22 @@ public final class Laser {
     private static void beam(BufferBuilder buf, Matrix4f pose, Vec3 a, Vec3 dir, double sFrom, double sTo, double len, boolean landed,
                              double spread, float r, float g, float bl, float alpha) {
         double fadeFrom = landed ? len : len * 0.75;
+        // in fog (0.12.4) only the stretch of the beam within the fog's end of the camera shows, drawn in pieces short enough
+        // for its fading to follow the fog's (a vertex's fog is worked out at each end of a piece)
+        double fogPiece = Double.POSITIVE_INFINITY;
+        if (FOG.on) {
+            if (FOG.strength >= 0.999f) {
+                double tc = -(a.x * dir.x + a.y * dir.y + a.z * dir.z);
+                double cx = a.x + dir.x * tc, cy = a.y + dir.y * tc, cz = a.z + dir.z * tc;
+                double near2 = cx * cx + cy * cy + cz * cz, reach = FOG.reach();
+                if (near2 >= reach * reach) return;
+                double half = Math.sqrt(reach * reach - near2);
+                sFrom = Math.max(sFrom, tc - half);
+                sTo = Math.min(sTo, tc + half);
+                if (sTo <= sFrom) return;
+            }
+            fogPiece = Math.max(0.25, Math.max((FOG.end - FOG.start) / 6.0, (sTo - sFrom) / 64.0));
+        }
         double s0 = sFrom;
         int cut = 0;
         while (s0 < sTo) {
@@ -734,6 +835,7 @@ public final class Laser {
             while (cut < CUTS.length && CUTS[cut] <= s0) cut++;
             if (cut < CUTS.length && CUTS[cut] < sTo) s1 = CUTS[cut];
             if (s0 < fadeFrom && s1 > fadeFrom) s1 = fadeFrom;
+            if (s1 - s0 > fogPiece) s1 = s0 + fogPiece;
             Vec3 p0 = a.add(dir.scale(s0)), p1 = a.add(dir.scale(s1));
             Vec3 o0 = across(dir, p0), o1 = across(dir, p1);
             if (o0 != null && o1 != null) {
@@ -818,6 +920,50 @@ public final class Laser {
     }
 
     private static void vertex(BufferBuilder buf, Matrix4f pose, Vec3 p, float r, float g, float b, float a) {
+        if (FOG.on && a > 0f) a *= FOG.clear(p.x, p.y, p.z);
         buf.vertex(pose, (float) p.x, (float) p.y, (float) p.z).color(r, g, b, a).endVertex();
     }
+
+    /**
+     * The frame's fog for the beams (0.12.4). The beam is drawn with the plain position-colour shader, which has no fog, so a
+     * laser showed over a weather's fog (More Weathers' heavy fog, through Camafy's weather fog) at full strength. Vanilla's
+     * terrain fog is taken as it stands at the beam's pass ({@code RenderSystem}'s start, end, shape and colour) and each
+     * vertex's light is scaled by what the fog leaves of it, vanilla's own curve (a smoothstep from the start to the end,
+     * spherical or cylindrical): the beam's light is added to what is behind it, so where the blocks fade to the fog colour it
+     * fades to nothing. A fog pushed out of the way (Distant Horizons' "vanilla fog off", start past 1e12) is no fog.
+     * {@code -Dlivelylighting.laserFog=false} draws the beams without it, as before.
+     */
+    private static final class Fog {
+        boolean on, cylinder;
+        float start, end, strength;
+
+        void take() {
+            on = false;
+            if ("false".equalsIgnoreCase(System.getProperty("livelylighting.laserFog"))) return;
+            start = RenderSystem.getShaderFogStart();
+            end = RenderSystem.getShaderFogEnd();
+            float[] colour = RenderSystem.getShaderFogColor();
+            strength = colour != null && colour.length > 3 ? Math.max(0f, Math.min(1f, colour[3])) : 1f;
+            if (!(end > 0f) || end > 1.0e12f || !(start < end) || strength <= 0f) return;
+            cylinder = RenderSystem.getShaderFogShape() == com.mojang.blaze3d.shaders.FogShape.CYLINDER;
+            on = true;
+        }
+
+        /** How far from the camera the fog hides everything, along any line (a cylinder's corner reaches further). */
+        double reach() {
+            return cylinder ? end * 1.415 : end;
+        }
+
+        /** The share of a camera-relative point's light the fog leaves: 1 before its start, 0 past its end. */
+        float clear(double x, double y, double z) {
+            double d = cylinder ? Math.max(Math.sqrt(x * x + z * z), Math.abs(y)) : Math.sqrt(x * x + y * y + z * z);
+            if (d <= start) return 1f;
+            if (d >= end) return 1f - strength;
+            double t = (d - start) / (end - start);
+            return 1f - strength * (float) (t * t * (3.0 - 2.0 * t));
+        }
+    }
+
+    /** The frame's fog (the render thread only). */
+    private static final Fog FOG = new Fog();
 }

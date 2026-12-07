@@ -115,7 +115,11 @@ public record BeamZoom(String nbt, int steps, float wideDegrees, float wideRange
 
     /** Sets a stack's step (the tag the definition names). */
     public void setStep(ItemStack stack, int step) {
-        stack.getOrCreateTag().putInt(nbt, clamp(step));
+        // a changed copy in place of the tag (0.12.4): Point Blank keys its caches by a gun's tag, so a light on a gun is zoomed
+        // as its switch is turned, never by changing the tag it holds
+        net.minecraft.nbt.CompoundTag tag = stack.getTag() == null ? new net.minecraft.nbt.CompoundTag() : stack.getTag().copy();
+        tag.putInt(nbt, clamp(step));
+        stack.setTag(tag);
     }
 
     /** A step in words for the action bar and the tooltip: {@code 36° · 59 blocks}. */

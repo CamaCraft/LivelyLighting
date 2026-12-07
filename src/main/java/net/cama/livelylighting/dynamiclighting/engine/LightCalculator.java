@@ -147,7 +147,49 @@ public class LightCalculator {
                 ? net.cama.livelylighting.source.BeamZoom.parse(json.getAsJsonObject("zoom"), cone > 0 ? cone : LightShape.DEFAULT_CONE_DEGREES,
                         range > 0 ? range : LightShape.DEFAULT_SPOT_RANGE)
                 : null;
-        return new LightData(level, sensitive, particles, sounds, extinguish, shape, cone, range, color, colorNbt, zoom);
+        LightData data = new LightData(level, sensitive, particles, sounds, extinguish, shape, cone, range, color, colorNbt, zoom);
+        // a spot's focus, its fully lit share of the cone (0.12.4)
+        if (json.has("focus") && json.get("focus").isJsonPrimitive()) {
+            float focus = json.get("focus").getAsFloat();
+            if (Float.isFinite(focus)) data.focus = Math.max(0.05f, Math.min(1f, focus));
+        }
+        // the click of a light switched by its tag (0.12.4, source.LightSwitches): "none" for silence
+        if (json.has("toggle_sound") && json.get("toggle_sound").isJsonPrimitive()) data.toggleOn = parseSounds(json.get("toggle_sound").getAsString());
+        if (json.has("toggle_sound_off") && json.get("toggle_sound_off").isJsonPrimitive()) data.toggleOff = parseSounds(json.get("toggle_sound_off").getAsString());
+        return data;
+    }
+
+    /**
+     * The tag-keyed definition that applies to a stack right now (0.12.4): one of its item's definitions with {@code "nbt"}, by
+     * exact id or pattern, whose values its tag holds; null when none does (a flashlight switched off, a gun whose light is off).
+     */
+    @org.jetbrains.annotations.Nullable
+    public static LightData switchedDefinition(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return null;
+        net.minecraft.nbt.CompoundTag tag = stack.getTag();
+        if (!nbtItems.isEmpty()) {
+            ResourceLocation key = ForgeRegistries.ITEMS.getKey(stack.getItem());
+            List<NbtLightData> defs = key == null ? null : nbtItems.get(key);
+            if (defs != null) {
+                for (NbtLightData def : defs) if (net.minecraft.nbt.NbtUtils.compareNbt(def.required, tag, true)) return def.data;
+            }
+        }
+        if (!regexNbtItems.isEmpty() && tag != null) {
+            for (NbtLightData def : regexNbtByItem.computeIfAbsent(stack.getItem(), LightCalculator::regexNbtFor)) {
+                if (net.minecraft.nbt.NbtUtils.compareNbt(def.required, tag, true)) return def.data;
+            }
+        }
+        return null;
+    }
+
+    /** Whether an item has any tag-keyed definition (0.12.4): a light its stacks switch on and off by their tag. */
+    public static boolean hasSwitchedDefinitions(Item item) {
+        if (item == null) return false;
+        if (!nbtItems.isEmpty()) {
+            ResourceLocation key = ForgeRegistries.ITEMS.getKey(item);
+            if (key != null && nbtItems.containsKey(key)) return true;
+        }
+        return !regexNbtItems.isEmpty() && !regexNbtByItem.computeIfAbsent(item, LightCalculator::regexNbtFor).isEmpty();
     }
 
     /**
@@ -274,6 +316,11 @@ public class LightCalculator {
         }
     }
 
+    /** A list of sounds as a definition writes them ({@code id}, {@code id:volume}, {@code id:volume:pitch}, comma-separated; 0.12.4). */
+    public static List<SoundData> parseToggleSounds(String entry) {
+        return entry == null || entry.isBlank() || entry.trim().equalsIgnoreCase("none") ? List.of() : parseSounds(entry.trim());
+    }
+
     static List<SoundData> parseSounds(String entry) {
         List<SoundData> sounds = new ArrayList<>();
         if (!entry.equals("null")) {
@@ -386,6 +433,13 @@ public class LightCalculator {
             LightData best = entityLight;
             if (frameLight.level > best.level) best = frameLight;
             return best;
+        }
+
+        // a thrown or flying thing that carries an item (0.12.4: a thrown projectile, an eye of ender) lights as that item
+        // does when its own definition gives nothing: Spelunkery's thrown glowstick shines in flight as it does in the hand
+        if (entityLight.level == 0 && entity instanceof net.minecraft.world.entity.projectile.ItemSupplier supplier) {
+            LightData carried = getItemLightLevel(supplier.getItem(), entity, level, config);
+            if (carried.level > 0) return carried;
         }
 
         return entityLight;
@@ -557,6 +611,12 @@ public class LightCalculator {
             }
             LightData byId = itemsById.get(key);
             if (byId != null && byId.zoom != null && byId.level > 0) return byId;
+        }
+        // a pattern with a tag (0.12.4: a light on a Point Blank gun): while its tag holds the definition's values (the light on)
+        if (!regexNbtItems.isEmpty() && stack.getTag() != null) {
+            for (NbtLightData def : regexNbtByItem.computeIfAbsent(stack.getItem(), LightCalculator::regexNbtFor)) {
+                if (def.data.zoom != null && def.data.level > 0 && net.minecraft.nbt.NbtUtils.compareNbt(def.required, stack.getTag(), true)) return def.data;
+            }
         }
         LightData cached = itemCache.get(stack.getItem());
         return cached != null && cached.zoom != null && cached.level > 0 ? cached : null;

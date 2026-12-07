@@ -1,6 +1,81 @@
 # Changelog
 
-## 0.12.3 — Unreleased
+## 0.12.4 — Unreleased
+
+### Changed (lights on Point Blank's guns)
+
+- **A gun's laser and light go along its barrel as the gun is drawn** (`client.dynamic.HeldPoses.gunAxis`, `Laser`,
+  `ClientLightEngine`; `-Dlivelylighting.gunBeamAlongBarrel=false` puts back the old way). Since 0.12.3 the beam started at the
+  attachment under the barrel but still went to where the holder looked, so it pivoted on the spot it landed on whenever the
+  gun swayed, bobbed, recoiled, was lowered to sprint or was held at an angle in another player's hands: from the side it left
+  the barrel at an angle. Now it leaves the attachment along the barrel and lands where the barrel points, for whoever looks:
+  the holder sees it follow their first-person gun (Point Blank draws it at a field of view of its own, large and deep, so the
+  lens and a point further along the barrel are caught on the screen through the hand's projection and put into the world's
+  view with this frame's projection, as Point Blank places its own muzzle flashes; the beam then lines up with the barrel on
+  the screen), everyone else sees it follow the third-person gun in the holder's hands (its axis in the world as drawn).
+  Point Blank turns a gun to the aim only on bodies it poses: a Camafy NPC (shown to clients as a player) or a mob holds it
+  hanging from the arm, and the barrel's way put an NPC's beam into the ground at its feet, 80 degrees off its look. In third
+  person the barrel's way is therefore followed within 40 degrees of the holder's look (Point Blank's sprint pose is 29 off),
+  blended to the look by 60 and the look past it; the holder's own first-person gun is followed whatever its angle (its sprint
+  pose turns the gun 68 degrees across the body). Point Blank's first- and third-person poses are its own and differ, most of all while
+  sprinting (a first-person animation of the gun model against Player Animator's animation of the body): each viewer's beam
+  follows the gun they see, so neither looks wrong. A gun's flashlight shines along the barrel the same way. What the server
+  tells of lasers it can't show a client (`far_lasers`) still goes from the holder's eyes along its look. Where the gun was not
+  drawn lately (the hand hidden, a scope's own picture; F1 hides the first-person hand) the beam points where its holder
+  looks, as before. In the harness (`pb_gun_sway`) the beam lies off Point Blank's own muzzle direction by 0.00 degrees at rest
+  in first person (1.2 the old way), 1.3 turning (3.1), 0.2 sprinting (66; the beam 63 degrees off the look there), and in third person 0.00 at rest and 5.6 sprinting (29 off the look
+  there, where Point Blank lowers the gun). Point Blank turns its first-person muzzle into the world with the option's field of
+  view; the beam uses the frame's, which sprinting widens, so it stays lined up with the gun on the screen.
+- **A light on a gun can zoom**: the gun lights' definitions may carry a `zoom` (sneak and scroll with the light on, as the
+  flashlight; the step is kept in the gun's tag under the key the zoom names, written as a changed copy of the tag, since Point
+  Blank keys its caches by it).
+
+### Added
+
+- **Switch clicks** (`source.LightSwitches`; keys `toggle_sounds` (true), `toggle_sound_on`
+  (`minecraft:block.lever.click:0.5:1.5`), `toggle_sound_off` (`minecraft:block.lever.click:0.5:1.15`); an item definition's
+  own `toggle_sound` and `toggle_sound_off`, `none` for silence). A light switched on or off by its tag in the hand (the pack's
+  flashlight and laser pointer, which a script switches; a laser or light on a Point Blank gun, switched by the swap-hands key)
+  clicks for its holder and everyone near, played by the server where the switch happens. The flashlight and laser pointer were
+  silent for whoever switched them: a script's `player.playSound` on the server leaves the holder out, as the game expects the
+  holder's own client to play it. The server looks at each player's two hands once a tick: an item lookup each, and only for an
+  item with a tag-keyed definition its tag compared with them. The gun's switch played its own click before; it is this one now.
+- **`focus`** in an item definition: how much of a spot's cone is fully lit (0.05 to 1; 0.6, the old fixed share, by default),
+  the rest of the cone fading out to its edge. With `cone_degrees` (the cone's full angle) and `range` (its reach) it sets a
+  flashlight's beam: a gun's tactical light is `pointblank_tactical_light.json`.
+
+### Fixed
+
+- **A laser fades into fog** (`Laser.Fog`; `-Dlivelylighting.laserFog=false` for the old look). The beam and its spots were
+  drawn with the plain position-colour shader, which has no fog, so in More Weathers' heavy fog (and under water, in blindness)
+  a laser showed whole over the fog, its spot on a wall the fog hid. Each vertex now takes vanilla's terrain fog as it stands at
+  the beam's pass (start, end, shape, colour; a weather's fog through Camafy included): the beam's light, added to what is
+  behind it, fades to nothing where the blocks fade to the fog colour, and only the stretch within the fog's end is drawn, in
+  pieces short enough to follow its curve. A fog Distant Horizons pushed away is no fog.
+
+### Performance
+
+- **One block ray for a still beam** (`Laser.Clip`; `-Dlivelylighting.laserClipCache=false` for the old way). A beam's light,
+  Colorful Lighting's tick and each frame asked for the same beam's ray again: in a profile of a player holding a laser the
+  game's ray (Valkyrien Skies' ship-aware clip) took 1.9 % of the render thread. The last ray of each held beam is kept and
+  answered again while the beam starts at the same place and points the same way, for up to 4 ticks (a block put in a still
+  beam's way shows that much later): 1.3 to 2.0 microseconds a trace of a still beam against 3.2 to 4.7 without (`pb_gun_sway`).
+
+### Added (entity lights)
+
+- **A UV definition can keep an entity dark** (`UvDefs`): a file whose `glow_color` is `none` (or whose `strength` is 0)
+  names ids and tags that never glow under blacklight, whatever a regex of another file matches; an exact id already won
+  over a regex, but nothing could take one id out of a pattern (one of a mod's three scorpions out of the arachnids'
+  `regex:.*:(.*_)?scorpion(_.*)?`). A "no glow" tag is asked before the regexes; a file with no usable colour that doesn't
+  say `none` is still left out with a warning. A texture named in such a file is left out too (textures glow or don't).
+
+- **A thrown thing that carries an item lights as that item does** (`LightCalculator.getBestLightLevel`): a projectile
+  whose entity definition gives nothing takes the light of the item it carries (`ItemSupplier`), so Spelunkery's thrown
+  glowstick shines in flight as it does in the hand and on the ground, instead of going dark between the throw and the
+  landing. The default entity definitions name it too (`spelunkery:glowstick`, level 14, the glowstick block's); its dye's
+  colour is Colorful Lighting 2.14.8's (`entities.json`, by the entity's `GlowstickColor`). Harness `ll_glowstick`.
+
+## 0.12.3
 
 ### Changed
 

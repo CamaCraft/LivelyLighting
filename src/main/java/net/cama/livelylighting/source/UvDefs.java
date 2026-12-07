@@ -70,6 +70,8 @@ public final class UvDefs {
     private static final Map<ResourceLocation, float[]> BY_ID = new ConcurrentHashMap<>();
     private static volatile List<Regex> regex = List.of();
     private static volatile List<Tagged> tagged = List.of();
+    /** Tags a file keeps dark on purpose (0.12.4): asked before the regexes, so a tag can take its types out of a pattern. */
+    private static volatile List<Tagged> noGlowTags = List.of();
     private static volatile Map<ResourceLocation, float[]> textures = Map.of();
     private static final Map<EntityType<?>, float[]> RESOLVED = new ConcurrentHashMap<>();
     private static volatile int version;
@@ -89,6 +91,14 @@ public final class UvDefs {
             ResourceLocation key = glow == null ? ForgeRegistries.ENTITY_TYPES.getKey(type) : null;
             // by id as well: a type registered after the files were read
             if (glow == null && key != null) glow = BY_ID.get(key);
+            if (glow == null) {
+                for (Tagged t : noGlowTags) {
+                    if (type.is(t.tag)) {
+                        glow = NONE;
+                        break;
+                    }
+                }
+            }
             if (glow == null && key != null) {
                 String id = key.toString();
                 for (Regex r : regex) {
@@ -137,6 +147,7 @@ public final class UvDefs {
         Map<ResourceLocation, float[]> byId = new HashMap<>();
         List<Regex> patterns = new ArrayList<>();
         List<Tagged> tags = new ArrayList<>();
+        List<Tagged> darkTags = new ArrayList<>();
         Map<ResourceLocation, float[]> fixed = new HashMap<>();
         File[] files = dir().toFile().listFiles((d, name) -> name.endsWith(".json"));
         if (files != null) {
@@ -147,15 +158,20 @@ public final class UvDefs {
                     if (json == null) continue;
                     float[] glow = glow(json);
                     if (glow == null) {
-                        LOGGER.warn("[LivelyLighting] uv definition {} has no usable glow_color and is left out", file.getName());
-                        continue;
+                        if (!noGlow(json)) {
+                            LOGGER.warn("[LivelyLighting] uv definition {} has no usable glow_color and is left out", file.getName());
+                            continue;
+                        }
+                        // an explicit "no glow" (0.12.4): `"glow_color": "none"` or `"strength": 0` keeps the ids and tags named
+                        // dark whatever a regex of another file says (one scorpion of a mod's three out of the arachnids' pattern)
+                        glow = NONE;
                     }
                     for (String id : strings(json, "entity_ids", "entity_id")) {
                         if (id.startsWith("regex:")) {
                             patterns.add(new Regex(Pattern.compile(id.substring(6)), glow));
                         } else if (id.startsWith("#")) {
                             ResourceLocation tag = ResourceLocation.tryParse(id.substring(1));
-                            if (tag != null) tags.add(new Tagged(TagKey.create(Registries.ENTITY_TYPE, tag), glow));
+                            if (tag != null) (glow == NONE ? darkTags : tags).add(new Tagged(TagKey.create(Registries.ENTITY_TYPE, tag), glow));
                         } else {
                             ResourceLocation key = ResourceLocation.tryParse(id);
                             if (key == null) continue;
@@ -165,7 +181,7 @@ public final class UvDefs {
                     }
                     for (String texture : strings(json, "textures", "texture")) {
                         ResourceLocation key = ResourceLocation.tryParse(texture);
-                        if (key != null) fixed.put(key, glow);
+                        if (key != null && glow != NONE) fixed.put(key, glow); // a texture glows or doesn't: no "none" entry
                     }
                 } catch (Exception e) {
                     LOGGER.warn("[LivelyLighting] failed to load uv definition {}", file.getName(), e);
@@ -178,6 +194,7 @@ public final class UvDefs {
         BY_ID.putAll(byId);
         regex = List.copyOf(patterns);
         tagged = List.copyOf(tags);
+        noGlowTags = List.copyOf(darkTags);
         textures = Map.copyOf(fixed);
         RESOLVED.clear();
         version++;
@@ -195,6 +212,15 @@ public final class UvDefs {
             }
         }
         return out;
+    }
+
+    /** Whether a file says "no glow" on purpose: a colour of {@code none} (or {@code off}), or a strength of 0 or less (0.12.4). */
+    public static boolean noGlow(JsonObject json) {
+        if (json.has("glow_color")) {
+            String colour = json.get("glow_color").getAsString().trim();
+            if (colour.equalsIgnoreCase("none") || colour.equalsIgnoreCase("off")) return true;
+        }
+        return json.has("strength") && !(json.get("strength").getAsFloat() > 0f);
     }
 
     /** A file's glow as the eight parameters, or null when its colour is none. */

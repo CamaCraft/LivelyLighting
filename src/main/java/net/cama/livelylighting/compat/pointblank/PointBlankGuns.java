@@ -142,8 +142,7 @@ public final class PointBlankGuns {
         boolean on = !light.getBoolean("on");
         light.putBoolean("on", on);
         gun.setTag(copy);
-        player.level().playSound(null, player.getX(), player.getEyeY(), player.getZ(), SoundEvents.LEVER_CLICK, SoundSource.PLAYERS,
-                0.4f, on ? 1.6f : 1.2f);
+        // the click is source.LightSwitches' (0.12.4): it hears every light switched by its tag, this one too, with the config's sound
     }
 
     private static boolean allow(ServerPlayer player) {

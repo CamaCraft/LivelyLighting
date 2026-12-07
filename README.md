@@ -1,359 +1,83 @@
 # Lively Lighting
 
-Dynamic lighting for Forge 1.20.1 that knows Valkyrien Skies, Create contraptions and Colorful Lighting. Held torches, burning
-mobs, glowing items and the lamps of moving ships and contraptions light the world; the world lights the ships and contraptions
-that pass; the light has its source's colour where Colorful Lighting is installed. Since 0.5.0 the light can be shown two ways,
-with the same definitions and the same configuration keys whichever is used:
+Dynamic lighting for Forge 1.20.1 that knows Valkyrien Skies, Create contraptions and Colorful Lighting. Held torches, burning mobs, glowing items, lanterns on the belt and the lamps of moving ships and contraptions light the world; the world lights the ships that pass; the light has its source's colour where Colorful Lighting is installed. Spot lights (flashlights, headlights), lasers and blacklights are item or block definitions in JSON.
 
-- **The server module** places `minecraft:light` blocks where light should be. Every client, modded or not, sees it. It is the
-  original mod, and the costly way: each block a light moves to is a block change on the server and a light update and a chunk
-  rebuild on every client.
-- **The client module** draws the same light on the client, with no block placed anywhere. With Colorful Lighting 2.9.0 it draws
-  in colour through Colorful Lighting's own light sampling (entities, block entities, particles and chunk meshes), and where
-  Embeddium runs Colorful Lighting's shaders without an Oculus shader pack it draws in the shaders themselves, so a moving light
-  rebuilds no mesh at all. There the light spreads through the blocks round the camera the way a placed lamp's light does: a
-  level lost per block along the path, stopped by walls, tinted by stained glass, round corners, the blocks of Valkyrien Skies
-  ships included; under a shader pack the light goes through the packed light the pack decodes, like every dynamic lighting mod.
-  Without Colorful Lighting it draws white light through the vanilla and Embeddium light lookups.
+The light is shown one of two ways, with the same definitions and keys: the **server module** places `minecraft:light` blocks that every client sees (the costly way: a block change per cell a light crosses), and the **client module** draws the light with no block placed, in colour through Colorful Lighting, and in Embeddium's terrain shaders with no mesh rebuilt. Either side alone works, or both.
 
-**Requires:** Minecraft 1.20.1, Forge 47.4+, Camafy 0.1.89+ (everywhere the mod is). **Optional:** Colorful Lighting (the client
-module's colours, its spread through the blocks and, with 2.14.0, the UV list), Embeddium (the shader renderer), Valkyrien Skies and
-Create (lamps on ships and contraptions), Curios (lights worn in a slot).
+**Requires:** Minecraft 1.20.1, Forge 47.4+, Camafy 0.1.89+ wherever the mod is. **Optional:** Colorful Lighting 2.9.0+ (colours, light stopped by walls, blacklight, fluorescence), Embeddium (the shader renderer), Valkyrien Skies and Create (lamps on ships and contraptions), Curios (lights worn in a slot), Point Blank (lights and lasers on guns), Xaero's maps.
 
-## Where the mod is needed
+## Install
 
-Either side alone, or both. **Server only:** every client sees light blocks (`lighting_mode` `server_blocks`, or `hybrid` for clients without
-the mod). **Client only** (a vanilla server, another pack): the client draws the light it can see, its own and other players' held items,
-burning mobs, ships' lamps (`client.draw_without_server`); a server with an older Lively Lighting places blocks and is never drawn over.
-**Both:** the client draws its own light and the server lights the clients without the mod (`hybrid`), and the server counts the dynamic
-light as the world's own for mob spawning, snow and ice melting and whatever else asks how bright a place is (`gameplay_light`). Camafy is
-needed wherever the mod is; Colorful Lighting is optional on the client and gives the light its colours and its spread through the blocks.
+The jar in `mods` on the client, the server, or both; Camafy beside it. The configuration is written to `config/livelylighting/` at the first start: `livelylighting.json` and the folders `item_definitions/`, `entity_definitions/`, `block_definitions/`, `uv_definitions/`. With Embeddium the client keys are also a Lively Lighting page in the video settings.
 
-`lighting_mode` in `livelylighting.json` says who shows the light (read by the server, the integrated one in singleplayer too):
-`server_blocks` (the server places blocks for everyone; a client with the mod draws nothing), `client` (the server places nothing;
-clients with the mod draw, clients without see no dynamic light) or `hybrid` (default: the server places blocks only where a
-player whose client has no Lively Lighting can see them, and clients with the mod draw their own). The server tells every client
-the mode on login; a server without 0.5.0 counts as `server_blocks`.
+## Features
 
-Only the server decides whether light blocks are placed. On a dedicated server the mode comes from the server's own file, from
-`-Dlivelylighting.mode` on the server's JVM or from an operator's `/ll config lighting_mode ...`; the mod's channel carries
-nothing from a client to the server, so a client's own `lighting_mode` is never read there and no player can make the server
-place blocks. In `hybrid` the server places blocks for the players whose clients lack the mod: a server that must never place
-any runs `client` (and can require the mod of its clients with Camafy's `[clientMods] required`). In singleplayer and on a LAN
-world the host's game is the server, and its file is the one read.
+### Who shows the light (`lighting_mode`)
+`lighting_mode` in `livelylighting.json`, read by the server (the integrated one in singleplayer): `server_blocks` (the server places blocks for everyone), `client` (clients with the mod draw, others see nothing) or `hybrid` (default: blocks only where a player without the mod can see them, clients with the mod draw their own). The server tells each client the mode at login; a client's own value is never read by the server, so no player can make it place blocks. A client on a server without the mod draws what it can see (`client.draw_without_server`). Override for a run: `-Dlivelylighting.mode=...`.
 
-## Light shapes, colour and definitions
+### Carried, worn and burning lights
+Items by `item_definitions/` (torches, lanterns, glowstone and the rest by default, with their particles and sounds when lit or put out), enchanted items (`enchanted_items_glow`), Fire Aspect (`fire_aspect_glow`), burning entities, swelling creepers, lit TNT, the Glowing effect, and entities by `entity_definitions/` (blazes, magma cubes, Spelunkery's thrown glowstick); a projectile that carries a lit item (a thrown glowstick) shines in flight as the item does. A block item that gives light when placed glows in the hand by itself (`auto_detect_block_light`; a lamp that needs redstone stays dark). With Curios, a lantern on the belt (`#livelylighting:belt_lanterns`, slot `belt`) hangs at the hip and lights its wearer (`curios_lighting`).
 
-A definition (item, entity or block) may give its light a `shape`: `point` (all round, vanilla's light) or `spot` (a cone: a
-headlight on a ship or contraption, a flashlight in hand, pointing where its holder looks or where the block faces), with
-`cone_degrees` (the full outer angle, default 40; the inner, fully lit angle is 60 % of it), `range` (blocks; default the level
-for a point, 32 for a spot) and `color` (`#RRGGBB`, a dye's name such as `light_blue`, or `uv` for a blacklight; default
-Colorful Lighting's colour for the item or block, white without it). The server module places every shape as a point light of its level; the client module draws the shape. `block_definitions/`
-is new: `block_id` (or `regex:`), `shape`, `cone_degrees`, `range`, `color`, `direction` (`facing` for the block's facing
-property, else a fixed direction such as `north`), `lit_property` (a boolean block property that must be true, such as `lit`)
-and `light_level` (default the block's emission). The default set makes `minecraft:end_rod` a headlight: a 30-degree cone of
-range 32 along its rod. A block in `#livelylighting:headlights` is a headlight with the default cone when it has no definition;
-an item in `#livelylighting:flashlights` a flashlight. An item definition with `"nbt": {"on": true}` applies only to stacks whose
-tag holds those values (a flashlight a script switches on and off by its NBT); one without `nbt` applies to every stack of the item.
-A `regex:` id can carry `nbt` as well (0.12.1): `{"item_id": "regex:pointblank:.*", "nbt": {"as": [{"id": "pointblank:tactical_light",
-"on": true}]}, "light_level": 14, "shape": "spot", "cone_degrees": 30, "range": 48}` lights every Point Blank gun whose attachment list
-holds a tactical light switched on. A list in `nbt` holds when the stack's list has an element holding the values given; an attachment
-nested in another (one in an M16A3 kit) needs a second file with the list one level deeper. On Point Blank's guns (`compat.pointblank`)
-an attachment whose compound a definition asks for `on` is switched by the swap-hands key with the gun in the main hand (sneak for the
-plain swap on a gun that can go in the off hand); the server flips `on` in that compound, so the attachment keeps it when taken off and
-put on again. A gun's laser or light starts at the attachment under the barrel (0.12.3), where Point Blank draws it: at the hip, aimed
-down the sights, swaying, recoiling and reloading with the gun, in first person and on other players; the bone of the attachment's
-model named `emitter`, `lens` or `head` is its lens (the pack's tactical laser and light). A light on a gun shines from there too, or
-from the eye while the attachment sits inside a block. Before the gun is first drawn the laser starts at the hip, aimed just under the
-middle of the view.
+### Shapes: spot lights, headlights, lasers, blacklights
+A definition may give its light a `shape`: `point` (vanilla's), `spot` (a cone, `cone_degrees`, `range`, pointing where the holder looks or where a block faces) or `laser` (a thin beam to whatever the holder points at, with a small light where it lands; client module only). `color` is `#RRGGBB`, a dye name, `uv` (a blacklight: needs Colorful Lighting 2.11.0+) or `absorb` (takes light away instead); `color_nbt` reads the colour per stack from its tag. An `nbt` condition applies a definition only to stacks whose tag holds the values (a flashlight switched by a script); `zoom` lets a spot light narrow and reach farther step by step with the mouse wheel while sneaking (`beam_zoom`); `focus` (0.05 to 1, default 0.6) is how much of a spot's cone is fully lit, the rest fading to its edge (1: a hard-edged disc). A light switched by its tag clicks for its holder and everyone near when it is switched on or off (`toggle_sounds`, `toggle_sound_on`, `toggle_sound_off`; a definition's own `toggle_sound` and `toggle_sound_off`, `none` for silence). Blocks in `block_definitions/` are headlights along their facing (the default makes an end rod one); so is a lit item in a glow item frame on a ship (`client.frames_on_ships_are_headlights`), and a redstone signal into the block a frame hangs on switches its light off (`frame_lights_off_when_powered`): a lever is a light switch, a daylight sensor makes night-only headlights.
 
-One item can shine in a colour per stack: an item definition with `"color_nbt": "color"` reads its light's colour from that key
-of the stack's tag, as text (`"#00FFAA"`, `"red"`, `"uv"`) or as a number (`0xRRGGBB`). A stack without the key, or with a value
-that is no colour, keeps the definition's own `color`. `/give @s minecraft:spyglass{color:"red"}` and `{color:"uv"}` are then a
-red flashlight and a blacklight of the same item. A blacklight (`uv`, `blacklight` or `ultraviolet`) needs Colorful Lighting
-2.11.0 or later on the client: its light is a dim violet that makes saturated colours glow. With an older Colorful Lighting, and
-as the server module's light blocks, it is a plain violet light.
+Lasers reach `range` blocks (default 1024), are stopped by blocks and bodies, take the colour of stained glass and dim through tinted glass, show behind glass, spread with distance (`client.laser_divergence`), land on Distant Horizons' terrain beyond the held chunks, and are told to players whose client can't see the holder (`far_lasers`). A beam fades into the frame's fog as the blocks round it do (a weather's fog, water, blindness; `-Dlivelylighting.laserFog=false` for the old look). A light held in the hand trails a quick turn and nods with the walk (`client.hand_sway`, `client.hand_bob`).
 
-A spot definition can zoom (0.11.0): `"zoom": {"nbt": "zoom", "steps": 8, "wide": [60, 30], "tight": [12, 90]}` lets each stack set its cone
-and reach by a step in its tag (the key `nbt` names, 0 at the wide end to `steps` at the tight one; each end is `[degrees, blocks]` or
-`{"cone_degrees": d, "range": r}`), the cone narrowing and the beam reaching farther step by step as the head of a zoom flashlight slides.
-Sneaking with such an item in either hand, the mouse wheel narrows (up) or widens (down) the beam one step a notch instead of scrolling the
-hotbar; the server sets the step on the stack, so every client draws the same cone, and the holder sees the setting on the action bar and
-in the tooltip. A stack without the tag keeps the definition's own `cone_degrees` and `range`; its first notch starts from the step nearest
-them. `beam_zoom` (common, true) switches the gesture off on either side.
+To try a flashlight: `config/livelylighting/item_definitions/spyglass_flashlight.json` with `{"item_id": "minecraft:spyglass", "light_level": 14, "shape": "spot", "cone_degrees": 35, "range": 32, "color": "#FFF2CC"}`, then `/ll reload`.
 
-To try a flashlight, give any item a definition with a shape: a file `config/livelylighting/item_definitions/spyglass_flashlight.json` with
-`{"item_id": "minecraft:spyglass", "light_level": 14, "shape": "spot", "cone_degrees": 35, "range": 32, "color": "#FFF2CC"}` makes a held
-spyglass a flashlight pointing where you look (`/ll reload` reads it in). Headlights on blocks: a definition in `block_definitions/` with
-`"shape": "spot"` and `"direction": "facing"`, or the block in `#livelylighting:headlights`; the default set makes an end rod one. MKW
-Mobility's karts carry headlights of their own through Camafy's dynamic light API. `client.spot_beams` draws the beam in the air.
+### Point Blank guns
+With Point Blank, an item definition with `"item_id": "regex:pointblank:.*"` and an `nbt` naming an attachment (`{"as": [{"id": "pointblank:tactical_light", "on": true}]}`) lights every gun carrying that attachment switched on; the swap-hands key with the gun in the main hand switches it (sneak for the plain swap). The beam or light starts at the attachment's lens under the barrel as Point Blank draws it, at the hip, aimed, swaying and recoiling with the gun, in first person and on other players, and goes along the barrel as drawn, landing where the drawn barrel points: for the holder along their first-person gun (its sway, bob, recoil, aim and sprint pose), for everyone else along the third-person gun in the holder's hands. Point Blank's first- and third-person poses differ (its sprint above all), and each viewer's beam follows the gun they see. In third person the barrel is followed within 40 degrees of the holder's look and the look past 60 (blended between): a body Point Blank never poses to aim, such as a Camafy NPC or a mob holding the gun hanging from the arm, keeps its beam on where it aims. A light on a gun can carry a `zoom` too (sneak and scroll with it lit).
 
-A third shape, `laser` (0.12.0), is a thin beam from the holding hand to whatever its holder points at, with a small light
-where it lands and none along the way. Its cost is one small point light and one ray a frame, however long the beam is.
-`range` is the beam's length (default 1024 since 0.12.1, 128 before); blocks and bodies stop it at any length (bodies
-within 32 blocks before 0.12.2). It passes glass, stained glass, tinted glass and their panes, as the game's ray does:
-past stained glass and Colorful Lighting's other filters it takes the glass's colour (the glass's light times its own; a
-dim beam of the glass's colour where little of its own gets through), past tinted glass it keeps its colour and 40 percent
-of its light per block, and the spot where it lands and that spot's light follow; it is drawn half before the translucent
-blocks and half after, so it shows behind glass too (0.12.2). A laser whose holder this client can't see (past the
-server's entity range) is drawn from what the server tells (`far_lasers`, 0.12.2). The game's ray goes as far as this client holds chunks; past them, with Distant Horizons, the beam lands on the
-terrain Distant Horizons draws there (its own raycast, asked in the background), and without it the beam fades out at the
-held chunks' edge. A beam spreads with its distance from the hand and dims as it widens (`laser_divergence`). In an item frame it
-points along the frame's facing; dropped, it shows nothing. The beam starts at the lens of the item as it is drawn in the
-hand (0.12.2: the middle of the front of the model, which points along -z; in first person where the hand is drawn on the
-screen), and an armor stand's points the way its item does (its arm's pose, its turn, a ship's). Only the client module draws lasers: the server module and
-`gameplay_light` give a laser no light. Example:
-`{"item_id": "kubejs:laser_pointer", "nbt": {"on": true}, "light_level": 8, "shape": "laser", "range": 1024, "color": "#FF2A1E", "color_nbt": "color"}`.
+### Moving structures
+With `vs_support`, a Valkyrien Skies ship's lamps light the world as it moves (the brightest `max_lamps_per_ship` first), world lamps and other ships' lamps light the ship (`client.world_lamps_per_ship`), an entity on a ship lights the world, a burning ship gives light (`ship_fire_lights`); a Create contraption's lamps do the same. A ship built or scaled to another size carries lamps of that size (`lamps_scale_with_ships`, `client.scaled_lamp_max_reach`). A lamp turned into a ship goes on shining from the frame the world's block goes. Light blocks copied along by a schematic paste are cleaned up (`clean_copied_ship_lights`).
 
-## The client module's keys (`client`, read by the client only)
+### Gameplay light
+The server counts the dynamic light as the world's own (`gameplay_light`): mob spawning, snow and ice melting, crops and anything that asks how bright a place is see the carried and burning lights, stopped by walls and inside a spot's cone (`gameplay_light_occlusion`), `gameplay_light_max_sources` at most. Idle in `server_blocks` mode.
 
-*   **`renderer`**: `auto` (Colorful Lighting's shader path where it can run, else the lightmap path), `shader`, `lightmap`, `off`. Default `auto`.
-*   **`falloff`**: `diamond` (a level lost per block of Manhattan distance, vanilla's look) or `round` (per block of straight distance). Default `diamond`.
-*   **`lightmap_rebuilds_per_tick`** (12), **`lightmap_max_reach`** (15), **`lightmap_max_moving_lamps`** (32): the lightmap path's budgets.
-*   **`shader_max_lights`** (16, at most 64), **`shader_max_distance`** (64): the lights the shaders get per frame, nearest the camera first; every terrain vertex in view evaluates each of them.
-*   **`spot_beams`** (false), **`spot_beam_opacity`** (0.06): a faint additive cone in the air along every spot light, and how visible it is at the light.
-*   **`laser_beams`** (true), **`laser_beam_opacity`** (0.85), **`laser_spot_reach`** (3): whether a laser's beam is drawn in the air (off: only the spot where it lands and its light), how solid it is, and how far the light where it lands reaches (0.5 to 8 blocks, never more than the definition's level).
-*   **`laser_divergence`** (1.5, milliradians, 0 to 20; 0.12.1): how fast a laser's beam spreads. It widens with its distance from the hand and dims as it widens, half as bright where it is 0.15 blocks across the middle (about 200 blocks at the default), and the spot where it lands grows and dims with it. 0 never spreads. Real pointers spread about 1; near the hand the beam looks the same at any value.
-*   **`hand_sway`** (0.5, 0 to 1): a light held in the hand (a flashlight, a laser, any held beam) trails a quick turn by this share of the first-person hand's own lag behind the view (vanilla's `xBob`/`yBob`, which follow the view half way a tick). 1 points the beam along the lagged look, 0 keeps it on the crosshair. Your setting decides it for your own light and for every other player's you see (their look gets the same lag on your client); nothing is sent to the server, and the server's gameplay light keeps the plain look. Item frames and dropped lights don't sway. The laser's spot trails with its beam.
-*   **`hand_bob`** (0.33, 0 to 1): a light held in the hand nods with the walk by this share of the view's walking bob (`GameRenderer.bobView`'s tilt from the walk). Nothing at all while your own View Bobbing option is off, for any player's light. Another player's walk is read from their own walk on your client.
-*   **`far_laser_beams`** (true; 0.12.2): draws the lasers the server tells of whose holders this client can't see (`far_lasers`).
-*   **`transmission`** (`voxel`, `off`): how dynamic light passes through blocks on the shader path (Colorful Lighting 2.9.0): `voxel` propagates each light through a 96-block cube of the blocks round the camera as a placed lamp's light spreads, stopped by walls, tinted by stained glass, round corners, ships' blocks included; `off` lets it through everything, as other dynamic lighting mods do.
-*   **`draw_without_server`** (true): on a server without Lively Lighting this client draws the light it can see.
-*   **`scaled_lamp_max_reach`** (24, 15 to 48): with `lamps_scale_with_ships`, the furthest in blocks an enlarged ship's lamp reaches on the shader renderer (a full-size lamp reaches 15). A lamp reaching past 15 blocks takes one of the 16 light paths of that reach, past 24 one of 4 (Colorful Lighting's slab classes); the lights beyond those shine through walls.
-*   **`frames_on_ships_are_headlights`** (true): a lit item in a glow item frame on a Valkyrien Skies ship is a headlight along the frame's facing, turned with the ship. A plain item frame keeps its item's own round light, so a ship can store torches and lanterns in frames without casting beams; **`plain_frames_are_headlights`** (false) makes plain frames beams too (0.10.2).
-*   **`frame_lights_off_when_powered`** (true, common): a redstone signal into the block an item frame hangs on switches the frame's light off (0.10.2); see "Headlights you can switch".
-*   **`beam_zoom`** (true, common): a spot light whose definition has a `zoom` (the pack's flashlight) is narrowed or widened by the mouse wheel while its holder sneaks (0.11.0); off, the wheel always scrolls the hotbar and the server takes no step.
-*   **The world's lamps on ships** (0.9.0, `client.world_lamps_per_ship`, 8, 0 for off): with `vs_support`, the shader renderer and Colorful Lighting 2.13.0 or newer, the lamps of the world light the Valkyrien Skies ships beside them, the ones that reach a ship brightest first, in their own colour and with the ship's blocks in their way. They are drawn on ships' blocks alone; the world is left as it is. A block of a ship or a contraption that Colorful Lighting makes absorb light (an end gateway) takes light there too instead of giving it.
-*   **Lights that absorb** (0.8.0): a definition's `"color": "absorb"` (or a stack's `color_nbt` tag saying `absorb`) makes its light take light away instead of giving it, with the definition's level, shape, cone and range: an item that darkens the room round its holder, a beam that cuts a dark cone. `"absorb:#00FFFF"` takes only those channels. Client module only, with Colorful Lighting 2.12.0 or newer; for the server module and for anything that asks how bright a place is it is no light at all.
-*   **`headlight_spill`** (10, 0 to 15, 0 for off) and **`headlight_spill_reach`** (4.0 blocks): what such a headlight spills round itself, and how far. The beam points away from the ship, so without the spill nothing showed where it came from: the frame and its item are drawn lit, and the ship's blocks beside it take a dim light of this level.
-*   **`lit_carriers`** (true): an entity carrying a light that asks to be lit by it (Camafy's `LightSource.glow`: a kart under its headlights), and whoever rides it, is drawn at least that bright, with nothing round it lit.
-*   **`spot_holder_glow`** (6, 0 to 15, 0 for off): whoever holds a spot light (a flashlight) is drawn at least this bright in its colour, with nothing round them lit. The beam itself never lights its holder: it starts at them and points away. Needs `lit_carriers` and Colorful Lighting 2.10.3.
-*   **`map_refresh`** (true): Xaero's minimap and World Map redraw the chunks a dynamic light left or moved in. They read the world's light (`world_light`) but redraw a chunk only when told of a change, and kept the light they had drawn.
-*   **`cluster_merging`** (true): with `experimental.cluster_growing`, point lights of entities, dropped items and other mods closer than `experimental.cluster_merge_distance` to one another, with nothing solid on the line between them, add one larger light over their middle. It is their light added up by how close they are: two torches side by side give a light three levels brighter than one torch, four give six more, and from half the merge distance outward each light counts less, down to nothing where the group parts, so the merged light grows as lights come together and is gone, not at its brightest, when they part. A long row or ring of lights is cut into merged lights that each lie among their own members. Up to 15 plus `experimental.max_influence_radius` (24 at most); with Colorful Lighting 2.10.1 a strength over 15 is a core of full light and a longer reach. It eases in and out as lights join and part, and eases out when this key or `experimental.cluster_growing` is switched off in a running game. Spot lights never merge. Off: every light is drawn on its own.
-*   **`cluster_lamps`** (true): lamps on ships and contraptions, a burning ship's fire among them, join a merged light that has a carried light in it and count as the carried lights do. Lamps alone never merge. Off: lamps stay out of merged lights.
-*   **`max_merged_lights`** (12, 1 to 16): merged lights drawn at once, the nearest the camera first. A nearer group takes the place of the farthest merged light, which eases out first. Colorful Lighting 2.10.2 keeps sixteen slabs for lights that reach beyond 15 blocks; an older one keeps four, and merged lights beyond those are drawn without walls stopping them.
-*   **`hold_new_lights`** (true): on the shader renderer a new light stays dark until Colorful Lighting has worked out where its light may go, six ticks at most, and is then let up over two. Off: a new light shows at once and can shine through a wall for a tick or two.
-*   **`light_path_update_ticks`** (1, 1 to 10): on the shader renderer with `voxel` transmission, the fewest ticks between two updates of where one moving light's light may go (Colorful Lighting 2.10.4). At 1 a light's shadows and the colour it takes behind stained glass follow it every tick; at more they follow that many ticks apart, while the light itself still moves every frame. Higher values spare the background thread that works the paths out when many lights move at once (64 moving lights: 95% of a core at 1, 34% at 4, 15% at 10) without a change in the frame rate on a processor with cores to spare.
-*   **`world_light`** (true): the world's own light on this client answers the drawn dynamic light too, for mods that read how bright the player's place is (Stellar View's light pollution). The meshes and Colorful Lighting's samples don't read it.
+### Merged lights
+Lights near each other add one larger light over their middle (`experimental.cluster_growing`, `experimental.cluster_merge_distance`; on the client `client.cluster_merging`, `client.cluster_lamps`, `client.max_merged_lights`): two torches side by side give three levels more than one, easing in and out as they join and part. Spot lights never merge.
 
-*   **`lightmap_propagate`** (true): on the lightmap path a point light is a lamp Colorful Lighting's engine propagates: stopped by walls, tinted by glass, read by shader packs as block light.
-*   **`uv_reactive_entities`** (true): the entities of `uv_definitions/` glow under a blacklight (see "UV Definitions").
+### Fluorescence
+Entities that glow under a blacklight whatever their colours, a scorpion among them: `uv_definitions/*.json` names entity types (ids, `regex:`, `#tags`), a `glow_color`, a `strength` and optionally the brightness or hue range of the texture that glows and extra `textures`. A file whose `glow_color` is `none` (or whose `strength` is 0) keeps the ids and tags it names dark whatever another file's regex matches. Drawn by Colorful Lighting 2.14.0+; `client.uv_reactive_entities` switches it off. Default files cover arachnids, jellyfish, crustaceans, fungi, bones, frogs and the mammals known to glow.
 
-With Embeddium these keys are also a **Lively Lighting page in the video settings**; a change there is written to `livelylighting.json` and takes effect at once.
-
-Overrides for a run: `-Dlivelylighting.mode=server_blocks|client|hybrid` (the server), `-Dlivelylighting.clientRenderer=...`, `-Dlivelylighting.clientTransmission=off` (the shader path's transmission march off, for an A/B), `-Dlivelylighting.lightPathUpdateTicks=N` (`light_path_update_ticks` for a run), `-Dlivelylighting.lampsScaleWithShips=false` (`lamps_scale_with_ships` for a run) and
-`-Dlivelylighting.clientMode=client` (a client draws even where the server places blocks).
-
-## Other mods' lights
-
-A mod registers a `DynamicLightProvider` with Camafy's `light.DynamicLights` (0.1.84) and its lights, point or spot, are drawn with this
-mod's own: faded the same, in their colour, through the same renderers. `DynamicLights.lightAt(level, pos)` tells any mod how much dynamic
-light reaches a place. MKW Mobility's karts carry headlights this way. `client.spot_beams` draws a faint cone in the air along every spot
-light. Resource packs' LambDynamicLights item files (`assets/<ns>/dynamiclights/item/*.json`) are read on the client too, as definitions of
-the lowest priority.
-
-## Moving structures
-
-With `vs_support`, a Valkyrien Skies ship's lamps light the world as it moves (the brightest `max_lamps_per_ship` first), world
-lamps and other ships' lamps light the ship, an entity on a ship lights the world; a Create contraption's lamps do the same
-(Create is optional). In the client module the lamps follow the ship's render pose and the contraption's render transform every
-frame; a headlight block on either is a spot light along its facing.
-
-A lamp turned into a ship goes on shining from the frame the world's block goes (0.11.3 to 0.11.5): the ship is looked at
-when its chunks come and when a lamp on it changes, a lamp of the world that went to a ship is drawn on it until its chunk
-comes, and one that went before the client knew its ship (Valkyrien Skies' ship creator moves the block as an ordinary
-change, and the client learns of a new ship only at its next tick) is drawn where it was until the ship is known, 75 ms at
-most without a sign of a ship coming (`-Dlivelylighting.shipLampBridgeMs`, 0 for not at all).
-
-A ship built or set to another size carries lamps of that size (`lamps_scale_with_ships`, 0.6.8; the client module needs
-Colorful Lighting 2.10.6 for it): at half size a lamp reaches half as far, at twice the size twice as far, up to
-`client.scaled_lamp_max_reach` blocks, and is as bright at the lamp as ever. A headlight's range is scaled and its cone is
-kept, to 48 blocks at most. The server's light blocks take the level times the scale, rounded, from 1 to 15: a light block
-can't reach past 15 blocks, so in `server_blocks` mode a shrunk ship's lamps shrink and an enlarged ship's stay as they are.
-In the client module a lit item in an item frame on a ship is scaled the same way. A ship's fires and a Create contraption's
-lamps aren't scaled, and where Colorful Lighting propagates the light without its shaders the light loses a level a block
-at every size.
-
-### Headlights you can switch
-
-A glow item frame holding a light on a ship is a headlight. Power the block the frame hangs on and its light goes out; take
-the power away and it shines again (`frame_lights_off_when_powered`, 0.10.2). Any block works, and the signal is read the way
-vanilla reads it for that block, so whatever powers a block powers the switch. It works on ships (Camafy's ship redstone powers
-ship blocks across the ship's edge as on land), on land, in the client renderer and for the server's light blocks, and needs no
-extra packets. Plain frames' round lights follow the same rule.
-
-*   **A light switch:** a lever on the block the frame hangs on (on its top or on a side face). Lever on: dark. Lever off: lit.
-*   **Night-only headlights:** a daylight sensor on top of that block. By day the sensor powers the block and the headlight is
-    off; at night the sensor is quiet and the headlight shines. No inverter needed.
-*   **One switch for a whole row:** a row of headlights on one wall with redstone dust behind it, a lever or a button at the
-    helm feeding the dust. A pulse from a button switches them off for the button's press; a lever holds them.
+### Other mods' lights
+A mod registers a `DynamicLightProvider` with Camafy's `light.DynamicLights` and its point and spot lights are drawn with this mod's own (MKW Mobility's karts' headlights); `DynamicLights.lightAt(level, pos)` tells any mod how much dynamic light reaches a place; a carrier may ask to be drawn lit by its light (`client.lit_carriers`). LambDynamicLights item files (`assets/<ns>/dynamiclights/item/*.json`) are read as definitions of the lowest priority. Xaero's minimap and World Map redraw the chunks a light left (`client.map_refresh`).
 
 ## Configuration
 
-The configuration is file-based, in `config/livelylighting/`.
+`config/livelylighting/livelylighting.json` (every key has a comment in the file; `/ll config <key> <value>` changes one in game):
 
-## Configuration Structure
+- **General:** `enable`, `lighting_mode`, `max_light_sources` (500), `enchanted_items_glow`, `fire_aspect_glow`, `enable_entity_lights`, `creeper_lighting`, `tnt_lighting`, `burning_entity_lighting`, `glowing_effect_lighting`, `enable_particles`, `enable_sounds`, `smoothing`, `smoothing_all_entities`, `trail_decay_rate`, `fade_in_rate`, `auto_detect_block_light`, `auto_detect_blacklist`, `curios_lighting`, `light_source_colors` (clients are told what each light block stands for, so Colorful Lighting colours it), `frame_lights_off_when_powered`, `beam_zoom`, `toggle_sounds`, `toggle_sound_on` (`minecraft:block.lever.click:0.5:1.5`), `toggle_sound_off` (`minecraft:block.lever.click:0.5:1.15`).
+- **Ships and contraptions:** `vs_support` (false), `light_blocks_are_lamps`, `lamps_scale_with_ships`, `max_lamps_per_ship` (32), `small_ship_updates_per_tick` (6), `small_ship_max_blocks` (8), `ship_fire_lights`, `clean_copied_ship_lights`.
+- **Gameplay light:** `gameplay_light` (true), `gameplay_light_occlusion`, `gameplay_light_max_sources` (256).
+- **Server module performance:** `light_update_interval` (1), `unlit_entity_check_interval` (2), `max_ignitions_per_tick` (10), `distance_lod` with `lod_start_distance` (32), `lod_distance_step` (16), `lod_max_interval` (8), `light_cull_distance` (0 = off).
+- **Far lasers:** `far_lasers` (true), `far_laser_interval` (5 ticks), `far_lasers_per_player` (16), `far_laser_view` (512 blocks).
+- **`client.`** (read by the client only): `renderer` (`auto`, `shader`, `lightmap`, `off`), `falloff` (`diamond`, `round`), `transmission` (`voxel`: light stopped by walls on the shader path; `off`), `shader_max_lights` (16), `shader_max_distance` (64), `lightmap_rebuilds_per_tick`, `lightmap_max_reach`, `lightmap_max_moving_lamps`, `lightmap_propagate`, `spot_beams` and `spot_beam_opacity` (a faint cone in the air), `laser_beams`, `laser_beam_opacity`, `laser_spot_reach`, `laser_divergence` (1.5 mrad), `far_laser_beams`, `hand_sway` (0.5), `hand_bob` (0.33), `draw_without_server`, `scaled_lamp_max_reach` (24), `frames_on_ships_are_headlights`, `plain_frames_are_headlights`, `world_lamps_per_ship` (8), `headlight_spill` and `headlight_spill_reach`, `lit_carriers`, `spot_holder_glow` (6), `map_refresh`, `cluster_merging`, `cluster_lamps`, `max_merged_lights` (12), `hold_new_lights`, `light_path_update_ticks` (1), `world_light`, `uv_reactive_entities`.
+- **`experimental.`:** `ultra_smoothing`, `cluster_growing`, `cluster_merge_distance` (6.0), `max_influence_radius` (3), `light_source_spacing`.
 
-The configuration is split into these parts:
-1.  **`livelylighting.json`**: The main configuration file for global settings.
-2.  **`item_definitions/`**: A directory containing individual JSON files for each custom item.
-3.  **`entity_definitions/`**: A directory containing individual JSON files for each custom entity.
-4.  **`block_definitions/`**: Blocks with a light shape of their own, such as headlights (see "Light shapes, colour and definitions").
-5.  **`uv_definitions/`**: What glows under ultraviolet whatever its own colours (see "UV Definitions").
+**Definitions.** `item_definitions/*.json`: `item_id` (or `regex:`), `light_level`, `water_sensitive`, `particles` (up to 3), `activate_sounds` and `deactivate_sounds` (`id[:volume[:pitch]]`, up to 3), `shape`, `cone_degrees`, `range`, `color`, `color_nbt`, `nbt`, `zoom`, `focus`, `toggle_sound`, `toggle_sound_off`. `entity_definitions/*.json`: `entity_id`, `light_level`. `block_definitions/*.json`: `block_id`, `shape`, `cone_degrees`, `range`, `color`, `direction` (`facing` or a fixed one), `lit_property`, `light_level`. `uv_definitions/*.json`: `entity_ids`, `glow_color`, `strength`, `min_brightness`, `max_brightness`, `hue`, `hue_range`, `textures`. A default file nobody edited is rewritten on load; an edited or deleted one is left alone (defaults added later are written once and noted in `item_definitions/added-defaults.txt`). Tags: `#livelylighting:headlights`, `#livelylighting:flashlights`, `#livelylighting:belt_lanterns`.
 
-This structure allows for easy management of custom light sources without cluttering a single file.
-
----
-
-## Main Config (`livelylighting.json`)
-
-### General Settings
-
-*   **`enable`** (Boolean): Master toggle for the entire mod. Default: `true`.
-*   **`max_light_sources`** (Integer): Maximum number of dynamic lights allowed per dimension. Default: `500`.
-*   **`enchanted_items_glow`** (Boolean): If enabled, enchanted items emit light level 6. Default: `true`.
-*   **`fire_aspect_glow`** (Boolean): If enabled, items with Fire Aspect emit light level 9. Default: `true`.
-*   **`enable_entity_lights`** (Boolean): Master toggle for entity-based lighting (e.g., Blazes). Default: `true`.
-*   **`creeper_lighting`** (Boolean): If enabled, Creepers emit light while swelling. Default: `true`.
-*   **`tnt_lighting`** (Boolean): If enabled, ignited TNT flashes light. Default: `true`.
-*   **`burning_entity_lighting`** (Boolean): If enabled, entities on fire emit light level 15. Default: `true`.
-*   **`glowing_effect_lighting`** (Boolean): If enabled, entities with the Glowing effect emit light level 6. Default: `true`.
-*   **`enable_particles`** (Boolean): Master toggle for the particles of a light being taken out or going out (a definition's `particles`, the smoke of a torch put out by water or rain). Default: `true`.
-*   **`enable_sounds`** (Boolean): Master toggle for the sounds of a light being taken out or going out. Default: `true`. In `server_blocks` mode the server plays these effects; in `client` and `hybrid` each client with Lively Lighting plays them for the lights it draws, at the holder's hand or belt (0.10.1), and the server plays them only for the players it lights. A light first seen already shining (someone walking into view with a torch) plays nothing, nor does one lit again within a second of going out (switching back and forth between slots); one ignition per holder every half second at most.
-*   **`smoothing`** (Boolean): Smooth light movement and trails. Default: `true`.
-*   **`smoothing_all_entities`** (Boolean): Smoothing for all entities, not just players. Can be laggy. Default: `false`.
-*   **`trail_decay_rate`** (Integer): How fast a moving light's trail fades. Default: `2`.
-*   **`fade_in_rate`** (Integer): How fast a new light fades in. Default: `2`.
-*   **`auto_detect_block_light`** (Boolean): If enabled, the mod automatically detects items that are blocks and emit light (e.g., modded lamps) and assigns them a dynamic light level: the light the block gives when it is placed without power, so a lamp that needs redstone is dark in the hand. Default: `true`.
-*   **`auto_detect_blacklist`** (List<String>): A list of item IDs to exclude from auto-detection (e.g., `minecraft:light`).
-*   **`vs_support`** (Boolean): Valkyrien Skies support (ships' lamps, lights on ships). Default: `false`.
-*   **`light_blocks_are_lamps`** (Boolean): With `vs_support`: `minecraft:light` blocks on ships and in the world count as lamps that light ships and the world round a ship. Off, only truly luminous blocks do, so a light block of the mod's own left behind by a crash can't shine for good. Default: `false`.
-*   **`lamps_scale_with_ships`** (Boolean): With `vs_support`: a ship's lamps reach as far as the ship's Valkyrien Skies scale says (see "Moving structures"). Read by the server for its light blocks and by each client for the light it draws. Default: `true`.
-*   **`max_lamps_per_ship`** (Integer): With `vs_support`: at most this many of a ship's own lamps are projected into the world as it moves, the brightest first, then the nearest a player (chosen again with the ship's lamp scan every three seconds); the rest give the world no light. Each projected lamp is a light block moving with the ship, a block change and a light update on every client per cell it crosses. `0` = no cap. Default: `32`.
-*   **`small_ship_updates_per_tick`** (Integer): With `vs_support`: when more small ships than this need their light changed in the same engine run (a torch carried past hundreds of one-block ships), only this many are updated, the ones whose light is most wrong and nearest a player first, each in one step; the others keep the light they have until their turn. Lights in the world and on larger ships are never deferred. `0` = no limit. Default: `6`.
-*   **`small_ship_max_blocks`** (Integer): What counts as a small ship for the setting above: the volume of the box its blocks fill. Default: `8`.
-*   **`ship_fire_lights`** (Boolean): With `vs_support`: a ship on fire (Camafy's ship fire) gives light like a burning entity, at up to four places on it, lighting the world round it and its own blocks. Default: `true`.
-*   **`clean_copied_ship_lights`** (Boolean): With `vs_support`: the first time in a session a ship comes near a player, light blocks in and round it that the mod has no record of and no player placed by hand are taken out: copies of the mod's own lights that a VMod schematic paste or a ship assembly took along, which would otherwise shine in the copy for good. `-Dlivelylighting.keepShipLights=true` skips it for a run. Default: `true`.
-*   **`light_source_colors`** (Boolean): Clients are told what each of the mod's light blocks stands for (the holder and the slot its light comes from, a lamp, a burning ship), so Colorful Lighting gives the light its source's colour wherever it is: a fast holder's trail, a light fading out after it was put away, lamps merged into one light, the dim edge of a lamp's light on a ship. Needs the mod on the client too (it then answers Colorful Lighting's block light colour API); clients without it keep Colorful Lighting's own guess. `-Dlivelylighting.noLightSourceColors=true` on a client ignores what it is told, for an A/B. Default: `true`.
-*   **`gameplay_light`** (Boolean): Dynamic light counts as the world's own light on the server: mob spawning, snow and ice melting, crops and anything else that asks how bright a place is see the carried, worn and burning lights and other mods' lights, as they saw the light blocks. Each light counts with its source's level, losing a level per block. Idle in `server_blocks` mode. Default: `true`.
-*   **`gameplay_light_occlusion`** (Boolean): With `gameplay_light`: that light stops at walls and goes round corners as a placed lamp's does (a level a block, more through leaves and water, none through an opaque block), and a spot light counts inside its cone only, dimming along its beam, where a straight line from it is clear. A ship's blocks stop nothing. Off: a straight count through everything, every light a point light, as 0.6.0. Default: `true`.
-*   **`gameplay_light_max_sources`** (Integer): With `gameplay_light`: at most this many lights are counted per world. The players' own lights always count; the others (burning and glowing entities, dropped items, item frames, other mods' lights) fill what is left, the nearest to a player first, and the rest give the world no light until they are among the nearest. `0` = no cap. Default: `256`.
-*   **`curios_lighting`** (Boolean): With Curios installed, an item with a light level worn in a curio slot (a lantern on a belt) lights its wearer like one in the off hand; the light takes the colour Colorful Lighting gives that item. Default: `true`.
-
-**Lanterns on the belt (0.10.1).** With Curios, Lively Lighting gives players a `belt` slot and puts the item tag `#livelylighting:belt_lanterns` in Curios' `belt` tag. The tag holds vanilla's lantern and soul lantern and, each optional, the hanging lanterns of SecurityCraft, Biomancy, Caverns & Chasms, Deep Aether, The Endergetic Expansion, Metal Works and The Undergarden, and Spelunkery's salt lamp; a pack adds its own lanterns with a tag file of the same name (`data/livelylighting/tags/items/belt_lanterns.json`, `"replace": false`) or KubeJS. Torches no longer go on the belt. A lantern on the belt is drawn hanging at the hip on the side away from the main hand, chain up, at half size and as bright as its own light (its own hanging model; an item without a hanging state is drawn as its item); one with a Curios renderer of its own keeps it. Taking out a lantern without a sound of its own clinks its chain.
-
-### Performance Settings (the server module)
-
-*   **`light_update_interval`** (Integer): Run the light engine every N ticks (1 = every tick); 2 still looks smooth on a busy server. Default: `1`.
-*   **`unlit_entity_check_interval`** (Integer): Look for new light sources among unlit mobs only every N runs (a mob's light can start up to N-1 ticks late; TNT and creepers are never delayed). Default: `2`.
-*   **`max_ignitions_per_tick`** (Integer): At most this many lights may switch on per run, so arriving in a place with dozens of lights doesn't place all their blocks in one tick (0 = no limit; players, TNT and creepers never wait). Default: `10`.
-*   **`distance_lod`** (Boolean), **`lod_start_distance`** (32), **`lod_distance_step`** (16), **`lod_max_interval`** (8): a lit mob farther than the start distance from every player updates its light less often, one run more per step, up to the cap; its light block stays put meanwhile. Players, TNT, creepers and lights on ships always run at full rate. Default: `true`.
-*   **`light_cull_distance`** (Integer): Mob lights farther than this from every player are dropped and come back on approach (0 = off; keep it well above the LOD distances). Default: `0`.
-*   **`far_lasers`** (Boolean, 0.12.2): Tells each player with the mod of the lit lasers whose holders their client can't see (past the server's entity range), so a beam pointed across the land shows to whoever it passes. Held by players, and by armor stands, mobs and NPCs seen taking one into a hand. A vanished player's laser is told to nobody who can't see them. Default: `true`.
-*   **`far_laser_interval`** (Integer, 1 to 40): How often the server tells, in ticks; the client moves each far beam evenly between two messages. A holder that hasn't moved or turned is told again only every 100 ticks. Default: `5`.
-*   **`far_lasers_per_player`** (Integer, 0 to 64): The most far lasers one player is told of, nearest first. Default: `16`.
-*   **`far_laser_view`** (Integer, 16 to 2048): A far laser is told to a player whose eye is within this many blocks of its beam. Default: `512`.
-
-### Experimental Settings
-
-*   **`experimental.ultra_smoothing`** (Boolean): Treats a light as a point between blocks, so its light crossfades exactly as it moves (more block updates than plain smoothing; needs `smoothing`). Default: `false`.
-*   **`experimental.cluster_growing`** (Boolean): Lights near each other add a larger, brighter merged light: the server's light blocks, the server's gameplay light and, on the client, the drawn lights (`client.cluster_merging`), all by one rule. Every light keeps its own light; the merged light lies over the group. Default: `false`.
-*   **`experimental.cluster_merge_distance`** (Double): How far apart two lights can be and still merge, with a clear line between them. Up to half of it a light counts in full, beyond it not at all. A ship's lamps are grouped by cells of this size in the ship's own grid. Default: `6.0`.
-*   **`experimental.max_influence_radius`** (Integer): Max radius of a light cluster; on the client a merged light's strength goes up to 15 plus this (24 at most). Default: `3`.
-*   **`experimental.light_source_spacing`** (Double): Minimum distance between light updates (0.0 = every block). Default: `0.0`.
-
-Files from before 0.4.0 kept `smoothing`, `smoothing_all_entities`, `trail_decay_rate` and `fade_in_rate` under `experimental`; they are moved to the top level on load.
-
----
-
-## Item Definitions (`item_definitions/*.json`)
-
-Each file in this directory defines a single item's dynamic lighting properties.
-
-**Example (`minecraft_torch.json`):**
-```json
-{
-  "item_id": "minecraft:torch",
-  "light_level": 14,
-  "water_sensitive": true,
-  "particles": "minecraft:flame,minecraft:smoke",
-  "activate_sounds": "minecraft:item.firecharge.use:0.15:1.7",
-  "deactivate_sounds": "minecraft:block.fire.extinguish:0.35:1.8"
-}
-```
-
-The default files (0.10.1): torches whoosh softly with a little flame and smoke, and hiss when water or rain puts them out; lanterns clink on their chain with no flame; campfires crackle; a lava bucket pops; glowstone, sea lanterns and shroomlights sparkle; blaze rods, magma cream and jack o'lanterns give a small flame; a beacon chimes once; the conduit, the ender chest, the enchanting table, end rods, nether stars and end crystals give particles only. A default file nobody edited is rewritten with these on load; an edited one is left as it is.
-
-Item lights added to the defaults later are written once into an existing folder that has no file for them (0.11.5:
-a block of redstone, red, level 7; Twilight Forest's fiery sword, pickaxe, ingot, block, armour, Fiery Blood and Fiery
-Tears; the pack's `kubejs:fiery_*` weapons; Umbral Skies' fiery gloves, orange), their ids noted in
-`item_definitions/added-defaults.txt` so that a deleted definition stays deleted.
-
-*   **`item_id`**: The registry name of the item. Supports regex (e.g., `regex:.*torch`). **Note:** While powerful, complex regex patterns can impact performance. Prefer simple patterns or exact IDs when possible.
-*   **`light_level`**: The light level (0-15).
-*   **`water_sensitive`**: If `true`, the light extinguishes in water or rain.
-*   **`particles`**: Comma-separated list of particle IDs to spawn. Use `null` to disable. Max 3.
-*   **`activate_sounds`**: Comma-separated list of sounds to play when the item is equipped/activated. Max 3.
-    *   Format: `sound_id` or `sound_id:volume` or `sound_id:volume:pitch`.
-*   **`deactivate_sounds`**: Comma-separated list of sounds to play when the item is unequipped or extinguished. Max 3.
-
----
-
-## Entity Definitions (`entity_definitions/*.json`)
-
-Each file in this directory defines a single entity type's dynamic lighting properties.
-
-**Example (`minecraft_blaze.json`):**
-```json
-{
-  "entity_id": "minecraft:blaze",
-  "light_level": 15
-}
-```
-
-*   **`entity_id`**: The registry name of the entity. Supports regex. **Note:** While powerful, complex regex patterns can impact performance. Prefer simple patterns or exact IDs when possible.
-*   **`light_level`**: The light level (0-15).
-
----
-
-## UV Definitions (`uv_definitions/*.json`)
-
-A blacklight (a light whose colour is `uv`) makes saturated colours glow. Some things glow under ultraviolet whatever
-their colours: a scorpion is brown and glows blue-green. Each file here names entity types and the glow they have.
-Drawn by Colorful Lighting 2.14.0 or newer, on the client, where a blacklight block or an ultraviolet dynamic light
-reaches; the list is the client's own.
-
-**Example (`arachnids.json`):**
-```json
-{
-  "entity_ids": ["regex:.*:(.*_)?scorpion(_.*)?", "regex:.*:(.*_)?spider", "alexsmobs:centipede_head"],
-  "glow_color": "#3DFFD2",
-  "strength": 0.9
-}
-```
-
-*   **`entity_ids`** (or one **`entity_id`**): registry names, `regex:` patterns over registry names, or `#` entity type tags (`"#mypack:fluorescent"`).
-*   **`glow_color`**: The colour of the glow: `#RRGGBB` or a dye's name.
-*   **`strength`**: How strong, 0 to 4 (default 1).
-*   **`min_brightness`**, **`max_brightness`** (optional, 0 to 1): only the part of the texture that bright glows. `"min_brightness": 0.4` leaves shadows and dark clothes dark.
-*   **`hue`**, **`hue_range`** (optional): only the part of the texture near a hue glows. `hue` is a colour (`"#FFD000"`) or degrees round the colour wheel; `hue_range` is degrees either side (default 30). With these the markings of a body can glow and the rest stay dark.
-*   **`textures`** (optional): textures that glow whoever draws them (`"mymod:textures/entity/layer.png"`: a layer of a mob, a block entity's texture). A listed entity's own body texture needs no naming; what it wears or holds does not glow.
-
-The files written when the folder is missing or empty: arachnids, jellyfish, crustaceans, fungi, bones, frogs and the
-mammals found to glow under ultraviolet. A file can be deleted or edited; the defaults come back only into an empty folder.
-`/ll reload` and a resource reload (F3 + T) read the folder again; `client.uv_reactive_entities` switches the glow off.
-
----
+JVM switches for a run: `-Dlivelylighting.mode=`, `clientRenderer=`, `clientTransmission=off`, `clientMode=client`, `lightPathUpdateTicks=N`, `lampsScaleWithShips=false`, `keepShipLights=true`, `noLightSourceColors=true`, `shipLampBridgeMs=`, `laserBehindGlass=false`, `laserFromItem=false`, `gunBeamAlongBarrel=false`, `laserFog=false`, `laserClipCache=false`.
 
 ## Commands
 
-*   `/ll reload`: Reloads all config files and definitions.
-*   `/ll purge`: Removes all light blocks from the world.
-*   `/ll toggle [entity]`: Toggles dynamic lighting for a specific entity.
-*   `/ll sound <on|off>`: Switches the sounds of your own lights on or off, for everyone who hears them (kept by the server and told to the clients that play the sounds themselves).
-*   `/ll add <entity> <level>`: Forces an entity to emit light.
-*   `/ll remove <entity>`: Removes forced light from an entity.
-*   `/ll config <option> <value>`: Modifies main config options in-game. The option and the value complete as they are typed (0.11.5): every setting the command can change (`client.` and `experimental.` ones included), then `true`/`false` for a switch, the choices of `lighting_mode`, `client.renderer`, `client.falloff` and `client.transmission`, and the value it holds now (marked "now").
+| Command | What it does | Permission |
+| --- | --- | --- |
+| `/ll reload` | Reads every config file and definition again. | `livelylighting.command.livelylighting` (operator level 2) |
+| `/ll purge` | Removes every light block of the mod from the world. | same |
+| `/ll toggle [entity]` | Dynamic light on or off for an entity (yourself: everyone). | same for others |
+| `/ll sound on\|off` | The sounds of your own lights, for everyone who hears them. | everyone |
+| `/ll add <entity> <level>` · `/ll remove <entity>` | Force a light on an entity, or take it off. | same as reload |
+| `/ll config <key> <value>` | Changes a setting in game; keys and values complete as typed, the current value marked "now". | same as reload |
 
-`/ll toggle` for yourself and `/ll sound` are everyone's. The others ask for operator level 2, or the permission
-`livelylighting.command.livelylighting` from a permissions mod (LuckPerms, through Camafy's `Permissions`, 0.1.89).
+## API
+
+Through Camafy: `net.camacraft.camafy.light.DynamicLights` (`DynamicLightProvider`, `LightSource.point`/`spot`/`glow`, `lightAt`). Nothing of Lively Lighting itself needs importing; a mod that wants lights depends on Camafy alone. Colorful Lighting's `DynamicLightSink` is what this mod draws through.
+
+## Building
+
+`./gradlew build` (Java 17, Forge 1.20.1) with Camafy published to mavenLocal first (`./gradlew publishToMavenLocal` in Camafy's folder); the jar lands in `build/libs`. The Point Blank compat builds against stubs of GeckoLib's model types in `src/pbstubs` (never packaged). The version history is `CHANGELOG.md`.
+
+## Licence
+
+MIT.

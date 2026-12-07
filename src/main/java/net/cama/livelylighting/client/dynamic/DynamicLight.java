@@ -136,9 +136,12 @@ public final class DynamicLight {
         return shape == LightShape.SPOT && direction != null;
     }
 
+    /** A spot's fully lit share of its cone (0.12.4, a definition's {@code focus}); {@link LightShape#INNER_SHARE} by default. */
+    public float focus = LightShape.INNER_SHARE;
+
     /** The inner, fully lit angle. */
     public float innerDegrees() {
-        return outerDegrees * LightShape.INNER_SHARE;
+        return outerDegrees * focus;
     }
 
     /** The level left at a world point, by the falloff, 0 when out of reach. Spot lights are cut by their cone. */
