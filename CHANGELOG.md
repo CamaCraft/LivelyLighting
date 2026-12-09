@@ -1,6 +1,16 @@
 # Changelog
 
-## 0.13.0 — Unreleased
+## 0.13.1 — 2026-12-09
+
+### Fixed
+
+- **A headlight on a Valkyrien Skies ship cast a shadow under the ship.** Camafy draws a soft shadow under a ship's blocks,
+  and the headlight's model is drawn solid, so a headlight on a ship (a car's lamps, a lone lamp on a glass hull) darkened the
+  ground under it although it is a lamp. The headlight is now in `camafy:ship_shadow_see_through` (the data file
+  `data/camafy/tags/blocks/ship_shadow_see_through.json`), with lights, barriers and glass, so it casts none; a ship's other
+  blocks cast theirs as before. A data pack can take it out of the tag to have the shadow back.
+
+## 0.13.0 — 2026-12-07
 
 ### Added (the headlight block)
 
@@ -29,14 +39,14 @@
   `gameplay_light` on, a lit headlight counts as the world's light for mobs and crops.
 - **On a Create contraption** a headlight shines along its beam as it was set and powered when the contraption was put
   together (the contraption carries the block's data); a signal that changes while it moves is not read.
-- **Recipe**: two headlights from two iron ingots, a block of clear glass and a redstone lamp
+- **Recipe**: two headlights from four iron ingots, a block of clear glass and a redstone lamp
   (`data/livelylighting/recipes/headlight.json`, `IGI`/`ILI`); a pack may replace it with KubeJS or a datapack. In the
   functional and redstone creative tabs.
 - What it costs: a headlight in the world makes its light once and keeps it until it is changed; one on a ship works out its
   place and beam each time its light is asked for. Headlights far from the camera (or, on the server, from every player) are
   left out before anything is worked out.
 
-## 0.12.5 — Unreleased
+## 0.12.5 — 2026-12-07
 
 ### Changed (the lights of mobs and items)
 
@@ -51,7 +61,7 @@
 - What it costs: an entity type's definition is looked up once and kept, so an entity without a light costs what it did; a lit
   entity is one more light while it is near.
 
-## 0.12.4 — Unreleased
+## 0.12.4 — 2026-12-06
 
 ### Changed (lights on Point Blank's guns)
 
@@ -351,7 +361,7 @@
   - New client keys: `laser_beams` (true), `laser_beam_opacity` (0.85), and `laser_spot_reach` (3 blocks, 0.5 to 8,
     never more than the definition's level).
 
-## 0.11.5 — Unreleased
+## 0.11.5 — 2026-11-29
 
 ### Fixed
 
@@ -392,7 +402,7 @@
   8). The zoom itself takes any cone up to 179 degrees; the pack's file is
   `config/livelylighting/item_definitions/kubejs_flashlight.json`.
 
-## 0.11.4 — Unreleased
+## 0.11.4 — 2026-11-29
 
 ### Fixed
 
@@ -416,7 +426,7 @@
   off unless `-Dcolorfullighting.shipGrid=true`, and nothing is worked out for it here while it is off;
   `-Dlivelylighting.shipGrid=false` gives it no ship either way, and a Colorful Lighting before 2.14.5 is given none.
 
-## 0.11.3 — Unreleased
+## 0.11.3 — 2026-11-29
 
 ### Fixed
 
@@ -440,7 +450,7 @@
   module also looked at a ship's lamps every 60 ticks alone; a change of a block that gives light in a ship's shipyard now
   makes that ship due at once. The same switch turns it off.
 
-## 0.11.2 — Unreleased
+## 0.11.2 — 2026-11-29
 
 ### Fixed
 
@@ -453,7 +463,7 @@
   beam's carrier looked at its own last two ticks and aims the beam between those; the player's own flashlight still
   follows the mouse through the frame.
 
-## 0.11.1 — Unreleased
+## 0.11.1 — 2026-11-25
 
 ### Fixed
 
@@ -464,7 +474,7 @@
   saw another world. Both now hold them weakly. Found with a heap dump of the main pack's client after three hops
   between two servers.
 
-## 0.11.0 — Unreleased
+## 0.11.0 — 2026-11-22
 
 ### Added
 
@@ -487,7 +497,7 @@
   the step nearest them. A flashlight switched off zooms all the same, as a real one does. The pack's flashlight
   (`kubejs:flashlight`) has the zoom above in its definition.
 
-## 0.10.2 — Unreleased
+## 0.10.2 — 2026-11-16
 
 ### Added
 
@@ -511,7 +521,7 @@
   for a frame's neighbours with the turned box of the frame in the world, which at rolls and yaws that weren't right angles
   reached the frames beside it, and the frame dropped.
 
-## 0.10.1 — Unreleased
+## 0.10.1 — 2026-11-16
 
 ### Added
 
@@ -551,7 +561,7 @@
   ticks' places twenty times a second. The lights are now placed at the paused moment while paused, and the client
   engine stands still with the world. Harness `ll_pause`.
 
-## 0.10.0 — Unreleased
+## 0.10.0 — 2026-11-15
 
 ### Added
 
@@ -588,7 +598,7 @@
   A sea pickle, whose default state is in water, is dark in the hand too. An item definition still gives any item a
   light on purpose. Harness `ll_held_lamps` (the main pack).
 
-## 0.9.1 — Unreleased
+## 0.9.1 — 2026-11-14
 
 ### Changed
 
@@ -610,7 +620,7 @@
   one as before), so a place nowhere near a light is answered at once. Past the cap the farthest lights from the
   players give the world no light until they are among the nearest again.
 
-## 0.9.0 — Unreleased
+## 0.9.0 — 2026-11-11
 
 ### Added
 
@@ -638,7 +648,7 @@
   whose stored light its darkness has taken down already. With an older Colorful Lighting the lamps are as before. The
   server module's light blocks still go by the game's level.
 
-## 0.8.0 — Unreleased
+## 0.8.0 — 2026-11-11
 
 ### Added
 
@@ -651,7 +661,7 @@
   `DynamicLights.lightAt`), such a definition gives nothing at all. It never merges with other lights, shows no beam in
   the air and lights no holder.
 
-## 0.7.2 — Unreleased
+## 0.7.2 — 2026-11-11
 
 ### Changed
 
@@ -659,7 +669,7 @@
   of a ship than a lamp pointing away would. It is now a light of level 10 at the frame that is gone four blocks from it:
   `client.headlight_spill` (10) and the new `client.headlight_spill_reach` (4.0 blocks).
 
-## 0.7.1 — Unreleased
+## 0.7.1 — 2026-11-11
 
 ### Added
 
@@ -676,7 +686,7 @@
 - **A blacklight lamp on a ship is a blacklight.** A ship's lamp takes the colour of the light stored round it, which for
   a blacklight is only the violet that shows of it. A lamp whose block Colorful Lighting calls ultraviolet stays so.
 
-## 0.7.0 — Unreleased
+## 0.7.0 — 2026-11-10
 
 ### Added
 
@@ -693,7 +703,7 @@
   light. A blacklight is never merged with the lights near it (`client.cluster_merging`): a merged light has one colour,
   and a blacklight is not a colour.
 
-## 0.6.8 — Unreleased
+## 0.6.8 — 2026-11-10
 
 ### Added
 
@@ -720,7 +730,7 @@
   world the host is the server), the mod's one channel only sends from the server to the clients, and the commands that
   change the mode need permission level 2. A client can only choose whether it draws its own lights.
 
-## 0.6.7 — Unreleased
+## 0.6.7 — 2026-11-10
 
 ### Fixed
 
@@ -738,7 +748,7 @@
   moved in every judged tick with a largest step of 2.4 times its mean (before: 10.2 times, standing for 7 ticks); at 0.6
   blocks a second 2.6 times (14.1), and turning as it went 4.2 times with no stand over 3 ticks (14.1, standing for 12).
 
-## 0.6.6 — Unreleased
+## 0.6.6 — 2026-11-10
 
 ### Added
 
@@ -760,7 +770,7 @@
   question went through every light: a tenth of the render thread with 256 lights. With 256 lights standing the frame rate
   went from 0.91 to 0.96 of the rate without any, with 256 moving from 0.83 to 0.90.
 
-## 0.6.5 — Unreleased
+## 0.6.5 — 2026-11-10
 
 ### Changed
 
@@ -791,7 +801,7 @@
   a quarter of a block or turned about three degrees has the next build asked for at once, every second tick at most
   (`-Dlivelylighting.shipLampRebuilds=false`; Colorful Lighting 2.10.3).
 
-## 0.6.4 — Unreleased
+## 0.6.4 — 2026-11-09
 
 ### Changed
 
@@ -833,7 +843,7 @@
 - A spot light's level is drawn between ticks like a point light's.
 - The build no longer uses the `ResourceLocation` constructors Forge marks for removal.
 
-## 0.6.3 — Unreleased
+## 0.6.3 — 2026-11-09
 
 ### Added
 
@@ -851,7 +861,7 @@
 - With `gameplay_light` and `experimental.cluster_growing` the server counts lights near each other as the merged light the client
   draws over them.
 
-## 0.6.2 — Unreleased
+## 0.6.2 — 2026-11-09
 
 ### Added
 
@@ -868,7 +878,7 @@
   per cell, which stepped and flickered as a light moved. A spot light no longer lights two blocks round itself (`DynamicLights.lightAt`
   agrees): that put a blob of light on the ground round a kart and on a flashlight's holder.
 
-## 0.6.1 — Unreleased
+## 0.6.1 — 2026-11-09
 
 ### Added
 
@@ -886,7 +896,7 @@
   blocks is straight) and a moving light slides between ticks instead of stepping; a spot light lights everything within two blocks of
   itself, so a kart's body under its headlights no longer flickers (`DynamicLights.lightAt` agrees).
 
-## 0.6.0 — Unreleased
+## 0.6.0 — 2026-11-09
 
 ### Added
 
@@ -916,7 +926,7 @@
   reach follows the faded level now, and other mods' lights that stop being given fade out where they were (they vanished at once too).
 - Other mods' lights fade with `smoothing`, as players' do (they needed `smoothing_all_entities`).
 
-## 0.5.1 — Unreleased
+## 0.5.1 — 2026-11-08
 
 ### Added
 
@@ -933,7 +943,7 @@
 - **Propagated point lights on the lightmap path** (`client.lightmap_propagate`, on): with Colorful Lighting 2.8.1 a point light is a lamp its
   engine propagates, stopped by walls, tinted by glass, read by shader packs as block light.
 
-## 0.5.0 — Unreleased
+## 0.5.0 — 2026-11-08
 
 ### Added
 
@@ -957,7 +967,7 @@
   definitions are full definitions (shape, colour), not bare levels.
 - The description no longer says "fully server-sided".
 
-## 0.4.4 — Unreleased
+## 0.4.4 — 2026-10-18
 
 ### Added
 
@@ -977,7 +987,7 @@
 
 - Pack harness `ll6_held` (held automatic emitters' colour against placed), `ll6_shiplamps` (64 lamps on a 33x33 deck cruising at 3 m/s: frames, light updates, block writes, the cap).
 
-## 0.4.3 — Unreleased
+## 0.4.3 — 2026-10-14
 
 ### Fixed
 
@@ -994,7 +1004,7 @@
 - Gametests `LightSourceTests`: a held light names its holder and what it holds, a light put away keeps its sources while it fades, a light merged from two holders names both.
 - Pack harness `llcol_trail`, `llcol_ships`, `llcol_fire`.
 
-## 0.4.2 — Unreleased
+## 0.4.2 — 2026-09-29
 
 The client-performance update, driven by profiling (client block-light propagation was ~14% of the render thread with ~100 moving sources): far sources now update less and freeze in place between refreshes, world-join ignition is budgeted, and config files upgrade themselves.
 
