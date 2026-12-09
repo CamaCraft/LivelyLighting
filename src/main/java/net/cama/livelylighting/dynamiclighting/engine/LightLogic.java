@@ -457,6 +457,8 @@ public class LightLogic {
                 if (sourceCount >= maxSources) break;
                 int lvl = Math.min(15, Math.round(src.level()));
                 if (lvl <= 0) continue;
+                // a headlight on a ship (0.13.0): no light block follows a ship (they cost the server dearly on moving ships)
+                if (net.cama.livelylighting.headlight.Headlights.onShipKey(src.key())) continue;
                 Vec3 at = src.pos();
                 boolean seen = false;
                 for (Player p : litFor) {

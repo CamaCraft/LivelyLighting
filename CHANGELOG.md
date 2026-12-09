@@ -1,5 +1,56 @@
 # Changelog
 
+## 0.13.0 — Unreleased
+
+### Added (the headlight block)
+
+- **A headlight block** (`livelylighting:headlight`, `headlight` package): a small lamp that throws a beam, for vehicles,
+  stages and yards, in place of a flashlight put in an item frame. It goes on any face of a block, floor and ceiling too, as a
+  button does (held by the middle of the face behind it, so posts and fences hold one), and can stand in water. Its lens is
+  tinted with its colour and drawn at full light while it shines.
+- **Redstone**: off without a signal; as bright as the strongest signal round it, 1 to 15 (a comparator, Create's analog lever
+  and redstone links give the steps). The settings screen has two other modes: full brightness at any signal, and always on.
+  The signal is kept in the block entity, so a signal that changes its strength rebuilds no chunk; only switching on or off
+  changes the block's look.
+- **Colour**: a dye on it colours the light, and further dyes mix in as they do on leather armour (the colour is then raised to
+  full strength, since a light is no paint); a black dye makes a blacklight, as on the flashlight; a water bottle washes the
+  colour out. Uncoloured it is the flashlight's warm white.
+- **Settings screen**: a right click with an empty hand opens a small screen in the dashboard look: the beam from a wide flood
+  (80 degrees, 24 blocks) to a narrow spot (12 degrees, 90 blocks) in 12 steps, a tilt and a turn of up to 45 degrees either
+  way in steps of 5, the redstone mode and a button that clears the colour. The world is not dimmed behind it, so the beam can
+  be watched while it is set. Each change is one message to the server, which takes it only from a player who opened that
+  headlight's screen in the last ten minutes, may build there, is within reach and is not sending faster than a few a tick,
+  and holds every value to its range. No key mapping.
+- **Broken, it keeps its settings**: the item carries them (`BlockEntityTag`), and one put down again shines as it did. The
+  tooltip says how it is set. A headlight still as it was made writes nothing, so new ones stack.
+- **On a Valkyrien Skies ship** the beam goes and turns with the ship, at the frame's moment on the client; its reach grows with
+  a scaled ship as other ship lamps' do. The server's block engine places no light blocks for a headlight on a ship (they would
+  chase a moving ship round the world); in the world it lights as any Camafy light does in each `lighting_mode`. With
+  `gameplay_light` on, a lit headlight counts as the world's light for mobs and crops.
+- **On a Create contraption** a headlight shines along its beam as it was set and powered when the contraption was put
+  together (the contraption carries the block's data); a signal that changes while it moves is not read.
+- **Recipe**: two headlights from two iron ingots, a block of clear glass and a redstone lamp
+  (`data/livelylighting/recipes/headlight.json`, `IGI`/`ILI`); a pack may replace it with KubeJS or a datapack. In the
+  functional and redstone creative tabs.
+- What it costs: a headlight in the world makes its light once and keeps it until it is changed; one on a ship works out its
+  place and beam each time its light is asked for. Headlights far from the camera (or, on the server, from every player) are
+  left out before anything is worked out.
+
+## 0.12.5 — Unreleased
+
+### Changed (the lights of mobs and items)
+
+- **A blaze glows like the fire it is made of**: its light is 8 instead of 15, the brightest there is
+  (`entity_definitions/minecraft_blaze.json`). **Magma cream** gives light 4 instead of 8, in the hand, on the ground and in a
+  frame (`item_definitions/minecraft_magma_cream.json`), and its light is the orange of its fire instead of white. A definition file
+  that is still exactly the old default gets the new one when the game starts; an edited one is left as it is.
+- **New default entity lights**, faint, in the colours Colorful Lighting gives them: a ghast's fireball (10) and a blaze's (8)
+  in flight, a firework rocket (8, also the one boosting an elytra flight), a vex (4), a warden (4, its glowing heart) and a
+  creaking (3, its eyes). Each is written once into an `entity_definitions` folder that has no file for it (noted in the
+  folder's `added-defaults.txt`, as the item definitions do since 0.11.5), so a definition deleted afterwards stays deleted.
+- What it costs: an entity type's definition is looked up once and kept, so an entity without a light costs what it did; a lit
+  entity is one more light while it is near.
+
 ## 0.12.4 — Unreleased
 
 ### Changed (lights on Point Blank's guns)

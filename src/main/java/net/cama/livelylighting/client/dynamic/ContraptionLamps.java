@@ -38,8 +38,16 @@ final class ContraptionLamps {
     private static MethodHandle getContraption, getBlocks, toGlobalVector, applyRotation;
     private static boolean ready, failed;
 
-    /** {@code level}: the level the block gives light at (Colorful Lighting's for it, 0.9.0); {@code absorb}: what it takes away instead, or 0. */
-    private record Lamp(BlockPos pos, BlockState state, int level, int absorb) {}
+    /**
+     * {@code level}: the level the block gives light at (Colorful Lighting's for it, 0.9.0); {@code absorb}: what it takes away
+     * instead, or 0; {@code headlight}: a headlight's settings (0.13.0), null for any other lamp.
+     */
+    private record Lamp(BlockPos pos, BlockState state, int level, int absorb,
+                        net.cama.livelylighting.headlight.HeadlightSettings headlight) {
+        Lamp(BlockPos pos, BlockState state, int level, int absorb) {
+            this(pos, state, level, absorb, null);
+        }
+    }
 
     private record Scan(long tick, List<Lamp> lamps) {}
 
@@ -102,6 +110,17 @@ final class ContraptionLamps {
                 // vanilla's structure block info is a compile-time class (remapped by the build; by name it isn't found in production)
                 BlockState state = e.getValue() instanceof net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo info ? info.state() : null;
                 if (state == null) continue;
+                if (state.getBlock() instanceof net.cama.livelylighting.headlight.HeadlightBlock) {
+                    // a headlight (0.13.0) shines on along its beam as it was when the contraption was put together: its
+                    // settings and signal are in the block's data the contraption carries
+                    net.minecraft.nbt.CompoundTag data = ((net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo) e.getValue()).nbt();
+                    net.cama.livelylighting.headlight.HeadlightSettings settings = net.cama.livelylighting.headlight.HeadlightSettings.load(
+                            data != null && data.contains(net.cama.livelylighting.headlight.HeadlightSettings.TAG, net.minecraft.nbt.Tag.TAG_COMPOUND)
+                                    ? data.getCompound(net.cama.livelylighting.headlight.HeadlightSettings.TAG) : null);
+                    int hl = settings.level(data == null ? 0 : data.getInt("Power"));
+                    if (hl > 0) lamps.add(new Lamp(e.getKey().immutable(), state, hl, 0, settings));
+                    continue;
+                }
                 if (state.is(Blocks.LIGHT) && !config.light_blocks_are_lamps) continue;
                 int absorb = LightColors.absorbOf(state);
                 if (absorb != 0) {
@@ -132,6 +151,20 @@ final class ContraptionLamps {
         // every bit of the contraption and of the place (0.11.4): the low 24 bits alone gave lamps differing only along x one key
         long key = ShipLamps.UNIQUE_KEYS ? 0x3C00000000000000L | (ShipLamps.mix(entity.getId() * 0x9E3779B97F4A7C15L + lamp.pos.asLong()) & 0x00FFFFFFFFFFFFFFL)
                 : ((long) entity.getId() << 24) ^ (lamp.pos.asLong() & 0xFFFFFFL) ^ 0x3C00000000000000L;
+        if (lamp.headlight != null) {
+            // a headlight's beam out of its lens, tilted and turned, turned with the contraption
+            net.cama.livelylighting.headlight.HeadlightSettings hs = lamp.headlight;
+            Vec3 local = net.cama.livelylighting.headlight.HeadlightBlock.beam(lamp.state, hs.tilt, hs.turn);
+            DynamicLight.Mover dir = pt -> {
+                try {
+                    return (Vec3) applyRotation.invoke(entity, local, pt);
+                } catch (Throwable t) {
+                    return local;
+                }
+            };
+            return new DynamicLight(key, DynamicLight.Kind.CONTRAPTION_LAMP, mover, dir, lamp.level, hs.lightColour(), LightShape.SPOT,
+                    hs.coneDegrees(), hs.range(), falloff);
+        }
         if (lamp.absorb != 0) {
             // a block that takes light away (0.9.0): a light that absorbs
             return new DynamicLight(key, DynamicLight.Kind.CONTRAPTION_LAMP, mover, null, lamp.level, net.cama.livelylighting.dynamiclighting.engine.LightData.ABSORB | lamp.absorb,

@@ -359,7 +359,9 @@ public class LivelyConfig {
             "minecraft:soul_campfire|10|true|minecraft:soul_fire_flame,minecraft:smoke|minecraft:block.campfire.crackle:0.5:0.9|minecraft:block.fire.extinguish:0.4:1.3",
             "minecraft:lava_bucket|15|false|minecraft:lava|minecraft:block.lava.pop:0.4:1.0|null",
             "minecraft:blaze_rod|10|false|minecraft:small_flame|null|null",
-            "minecraft:magma_cream|8|false|minecraft:small_flame|null|null",
+            // magma cream glows faintly, in the colour of its fire (0.12.5; it was 8 and white, nearly a torch's light from a
+            // crafting ingredient)
+            "minecraft:magma_cream|4|false|minecraft:small_flame|null|null|#FF7A2A",
             "minecraft:glowstone|15|false|minecraft:glow|null|null",
             "minecraft:glowstone_dust|8|false|minecraft:glow|null|null",
             "minecraft:sea_lantern|15|false|minecraft:glow|null|null",
@@ -401,8 +403,12 @@ public class LivelyConfig {
     /** The ids of {@link #ADDED_ITEMS} already written once into the folder (not a definition: the loaders read .json only). */
     private static final Path ADDED_ITEMS_FILE = ITEM_DEFINITIONS_DIR.resolve("added-defaults.txt");
 
-    /** The defaults before 0.10.1: a definition file still exactly one of these is rewritten to its new default on load. */
+    /**
+     * Defaults that have changed (those before 0.10.1, and magma cream's of 0.10.1 to 0.12.4): a definition file still exactly
+     * one of these is rewritten to its new default on load.
+     */
     private static final List<String> OLD_DEFAULT_ITEMS = Arrays.asList(
+            "minecraft:magma_cream|8|false|minecraft:small_flame|null|null",
             "minecraft:torch|14|true|minecraft:flame|minecraft:block.fire.ambient|minecraft:block.fire.extinguish",
             "minecraft:soul_torch|10|true|minecraft:soul_fire_flame|minecraft:block.soul_fire.ambient|minecraft:block.fire.extinguish",
             "minecraft:lantern|15|false|minecraft:flame|null|null",
@@ -427,7 +433,8 @@ public class LivelyConfig {
     );
 
     private static final List<String> DEFAULT_ENTITIES = Arrays.asList(
-            "minecraft:blaze|15",
+            // a blaze glows like the fire it is made of, not like a beacon (0.12.5; it was 15, the brightest light there is)
+            "minecraft:blaze|8",
             "minecraft:magma_cube|10",
             "minecraft:spectral_arrow|8",
             "minecraft:glow_item_frame|8",
@@ -441,6 +448,27 @@ public class LivelyConfig {
             // Spelunkery's thrown glowstick (0.12.4): lit in flight as the placed glowstick is; its dye's colour comes from
             // Colorful Lighting's entities.json (the entity's GlowstickColor)
             "spelunkery:glowstick|14"
+    );
+
+    /**
+     * Entity lights added to the defaults after the folder was first written (0.12.5), as {@code DEFAULT_ENTITIES}: each is
+     * written once into a folder that has no file for it, and its id noted in {@link #ADDED_ENTITIES_FILE}, so a definition
+     * deleted afterwards stays deleted. Faint, in the colours Colorful Lighting gives them: a ghast's and a blaze's fireballs
+     * in flight, a firework rocket (an elytra flight's boost too), a vex, a warden's glowing heart and a creaking's eyes.
+     */
+    private static final List<String> ADDED_ENTITIES = Arrays.asList(
+            "minecraft:fireball|10",
+            "minecraft:small_fireball|8",
+            "minecraft:firework_rocket|8",
+            "minecraft:vex|4",
+            "minecraft:warden|4",
+            "minecraft:creaking|3"
+    );
+    /** The ids of {@link #ADDED_ENTITIES} already written once into the folder (not a definition: the loader reads .json only). */
+    private static final Path ADDED_ENTITIES_FILE = ENTITY_DEFINITIONS_DIR.resolve("added-defaults.txt");
+    /** Entity defaults that have changed (0.12.5): a file still exactly one of these is rewritten to its new default on load. */
+    private static final List<String> OLD_DEFAULT_ENTITIES = Arrays.asList(
+            "minecraft:blaze|15"
     );
 
     // Static Access
@@ -471,7 +499,10 @@ public class LivelyConfig {
                 generateDefaultEntities();
             } else if (isEmpty(ENTITY_DEFINITIONS_DIR)) {
                 generateDefaultEntities();
+            } else {
+                upgradeDefaultEntities();
             }
+            addNewDefaultEntities();
             net.cama.livelylighting.source.BlockLightDefs.generateDefaults();
             net.cama.livelylighting.source.UvDefs.generateDefaults();
         } catch (IOException e) {
@@ -696,9 +727,86 @@ public class LivelyConfig {
                 LOGGER.warn("Could not check the default item definition {}: {}", oldEntry, e.toString());
             }
         }
-        if (upgraded > 0) LOGGER.info("Gave {} unchanged default item definitions their new particles and sounds", upgraded);
+        if (upgraded > 0) LOGGER.info("Gave {} unchanged default item definitions their new defaults", upgraded);
     }
     
+    /** One default entity entry ({@code id|level}) as its file's JSON. */
+    @org.jetbrains.annotations.Nullable
+    private static JsonObject defaultEntityJson(String entry) {
+        String[] parts = entry.split("\\|");
+        if (parts.length < 2) return null;
+        JsonObject json = new JsonObject();
+        json.addProperty("entity_id", parts[0]);
+        json.addProperty("light_level", Integer.parseInt(parts[1]));
+        return json;
+    }
+
+    private static File entityDefinitionFile(String id) {
+        return ENTITY_DEFINITIONS_DIR.resolve(id.replace(":", "_") + ".json").toFile();
+    }
+
+    /** The entity lights added since the folder was written (0.12.5), each once; see {@link #ADDED_ENTITIES}. */
+    private static void addNewDefaultEntities() {
+        try {
+            java.util.Set<String> done = new java.util.LinkedHashSet<>();
+            if (Files.isRegularFile(ADDED_ENTITIES_FILE)) {
+                for (String line : Files.readAllLines(ADDED_ENTITIES_FILE)) if (!line.isBlank()) done.add(line.trim());
+            }
+            int added = 0;
+            boolean changed = false;
+            for (String entry : ADDED_ENTITIES) {
+                String id = entry.substring(0, entry.indexOf('|'));
+                if (!done.add(id)) continue;
+                changed = true;
+                File file = entityDefinitionFile(id);
+                if (file.exists()) continue; // the user's own definition for it
+                JsonObject json = defaultEntityJson(entry);
+                if (json == null) continue;
+                try (FileWriter writer = new FileWriter(file)) {
+                    GSON.toJson(json, writer);
+                }
+                added++;
+            }
+            if (!changed) return;
+            Files.write(ADDED_ENTITIES_FILE, done);
+            if (added > 0) LOGGER.info("Added {} new default entity light definitions", added);
+        } catch (Exception e) {
+            LOGGER.warn("Could not add the new default entity definitions: {}", e.toString());
+        }
+    }
+
+    /** A changed default for definitions nobody edited (0.12.5): a file still exactly the old default gets the new one. */
+    private static void upgradeDefaultEntities() {
+        int upgraded = 0;
+        for (String oldEntry : OLD_DEFAULT_ENTITIES) {
+            try {
+                JsonObject old = defaultEntityJson(oldEntry);
+                if (old == null) continue;
+                String id = old.get("entity_id").getAsString();
+                File file = entityDefinitionFile(id);
+                if (!file.isFile()) continue;
+                JsonElement onDisk;
+                try (FileReader reader = new FileReader(file)) {
+                    onDisk = JsonParser.parseReader(reader);
+                }
+                if (!old.equals(onDisk)) continue;
+                for (String entry : DEFAULT_ENTITIES) {
+                    if (!entry.startsWith(id + "|")) continue;
+                    JsonObject now = defaultEntityJson(entry);
+                    if (now != null && !now.equals(old)) {
+                        try (FileWriter writer = new FileWriter(file)) {
+                            GSON.toJson(now, writer);
+                        }
+                        upgraded++;
+                    }
+                }
+            } catch (Exception e) {
+                LOGGER.warn("Could not check the default entity definition {}: {}", oldEntry, e.toString());
+            }
+        }
+        if (upgraded > 0) LOGGER.info("Gave {} unchanged default entity definitions their new light levels", upgraded);
+    }
+
     private static void generateDefaultEntities() {
         for (String entry : DEFAULT_ENTITIES) {
             try {
