@@ -446,7 +446,9 @@ public final class ClientLightEngine {
             if (l.glowEntity < 0 || l.glowLevel <= best) continue;
             if (l.glowEntity == id || rides(entity, l.glowEntity)) {
                 best = l.glowLevel;
-                rgb = l.rgb < 0 ? 0xFFFFFF : LightData.shown(l.rgb) & 0xFFFFFF;
+                // a rainbow's colour at the frame being drawn (0.13.3)
+                int shown = LightData.isRainbow(l.rgb) ? LightData.rainbowAt(l.rgb, rainbowFrameTicks(entity)) : l.rgb < 0 ? -1 : LightData.shown(l.rgb);
+                rgb = shown < 0 ? 0xFFFFFF : shown & 0xFFFFFF;
             }
         }
         int level = Math.min(15, Math.round(best));
@@ -474,6 +476,12 @@ public final class ClientLightEngine {
             own[n++] = l.ownerKey;
         }
         return own == null ? null : n == own.length ? own : java.util.Arrays.copyOf(own, n);
+    }
+
+    /** The game's time of the frame being drawn, for a rainbow's colour (0.13.3). Render thread. */
+    private static double rainbowFrameTicks(Entity entity) {
+        net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+        return net.camacraft.camafy.light.Rainbow.ticks(entity.level(), mc.getPartialTick());
     }
 
     private static boolean rides(Entity entity, int vehicleId) {
@@ -868,6 +876,10 @@ public final class ClientLightEngine {
         // a headlight on a ship (0.7.1): its frame is drawn lit, and a dim light round it shows the ship it is on
         float spill = headlight && !absorbs ? Math.min(Math.max(0, Math.min(15, config.client.headlight_spill)), level) : 0f;
         if (spill > 0f) holderGlow = spill;
+        // an entity definition's glow (0.13.3): the entity drawn at least that bright in its light's colour, its own light left
+        // out of it; it fades with the light
+        if (data.glow > 0f && !absorbs && (stack == null || stack.isEmpty()) && shape == LightShape.POINT && data.level > 0)
+            holderGlow = Math.max(holderGlow, Math.min(15f, data.glow) * Math.min(1f, level / data.level));
         DynamicLight held = new DynamicLight(key, kind, mover, direction, level, rgb, shape, cone, Math.max(stretch < 1f ? 0.5f : 1f, range), falloff,
                 holderGlow > 0f ? entity.getId() : -1, holderGlow, stretch == 1f ? fadeFrames : null, stretch);
         // a spot's focus, the fully lit share of its cone (0.12.4, a definition's "focus")

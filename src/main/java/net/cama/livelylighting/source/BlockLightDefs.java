@@ -138,8 +138,10 @@ public final class BlockLightDefs {
                 if (id.startsWith("regex:")) {
                     REGEX.add(new Regex(Pattern.compile(id.substring(6)), data));
                 } else {
-                    Block block = ForgeRegistries.BLOCKS.getValue(ResourceLocation.parse(id));
-                    if (block != null) BY_BLOCK.put(block, data);
+                    // an id this game has no block for is left out (0.13.2): getValue answers it with air
+                    ResourceLocation key = ResourceLocation.tryParse(id.trim());
+                    Block block = key != null && ForgeRegistries.BLOCKS.containsKey(key) ? ForgeRegistries.BLOCKS.getValue(key) : null;
+                    if (block != null && block != net.minecraft.world.level.block.Blocks.AIR) BY_BLOCK.put(block, data);
                 }
             } catch (Exception e) {
                 LOGGER.warn("[LivelyLighting] failed to load block definition {}", file.getName(), e);

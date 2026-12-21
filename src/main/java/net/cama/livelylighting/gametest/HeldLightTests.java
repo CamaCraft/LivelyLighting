@@ -96,4 +96,40 @@ public class HeldLightTests {
         }
         helper.succeed();
     }
+
+    /**
+     * A definition naming an entity or block this game doesn't have (its mod isn't installed) gives nothing to anything else
+     * (0.13.2): the entity type registry answers an unknown id with the pig, and a pack's definition for Tinkers' glow ball,
+     * in a pack without Tinkers', lit every pig at level 8.
+     */
+    @GameTest(template = PLATFORM, batch = "absentIds")
+    public static void aDefinitionForAnAbsentModLightsNoPig(GameTestHelper helper) {
+        java.nio.file.Path entityFile = LivelyConfig.ENTITY_DEFINITIONS_DIR.resolve("zz_gametest_absent_entity.json");
+        java.nio.file.Path blockFile = LivelyConfig.BLOCK_DEFINITIONS_DIR.resolve("zz_gametest_absent_block.json");
+        try {
+            java.nio.file.Files.createDirectories(entityFile.getParent());
+            java.nio.file.Files.createDirectories(blockFile.getParent());
+            java.nio.file.Files.writeString(entityFile, "{\"entity_id\": \"notinstalled:glow_ball\", \"light_level\": 8}");
+            java.nio.file.Files.writeString(blockFile, "{\"block_id\": \"notinstalled:lamp\", \"shape\": \"spot\", \"cone_degrees\": 30, \"range\": 32}");
+            LightCalculator.reloadConfig();
+            int pigDefinition = LightCalculator.definitionOf(EntityType.PIG).level;
+            var pig = helper.spawn(EntityType.PIG, 1, 2, 1);
+            int pigLight = LightCalculator.getBestLightLevel(pig, helper.getLevel(), LivelyConfig.get()).level;
+            if (pigDefinition != 0) helper.fail("a definition for an absent entity gave the pig a level of " + pigDefinition);
+            if (pigLight != 0) helper.fail("a pig gives light " + pigLight);
+            if (net.cama.livelylighting.source.BlockLightDefs.get(Blocks.AIR) != null) helper.fail("a definition for an absent block was given to air");
+            // the definitions of the game's own entities still apply
+            if (LightCalculator.definitionOf(EntityType.BLAZE).level <= 0) helper.fail("the blaze lost its definition");
+        } catch (java.io.IOException e) {
+            helper.fail("could not write the test definitions: " + e);
+        } finally {
+            try {
+                java.nio.file.Files.deleteIfExists(entityFile);
+                java.nio.file.Files.deleteIfExists(blockFile);
+            } catch (java.io.IOException ignored) {
+            }
+            LightCalculator.reloadConfig();
+        }
+        helper.succeed();
+    }
 }

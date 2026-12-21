@@ -38,6 +38,21 @@ final class ColorfulBridge {
      */
     private static boolean shipFlags;
     private static int shipsOnly, notOnShips, keepsSky;
+    /**
+     * Colorful Lighting's {@code DynamicLightSink.FINE_COLOR} (2.14.13), or 0 for an older one: a rainbow's colour is given at
+     * eight bits a channel, which it then draws as given instead of in sixteen shades.
+     */
+    private static int fineColor;
+    /**
+     * Whether rainbows are given their colour at eight bits ({@link #fineColor}); {@code -Dlivelylighting.rainbowFineColor=false}
+     * gives the four bits Colorful Lighting keeps colours in. Not final: the harness compares the two.
+     */
+    static boolean rainbowFineColor = !"false".equalsIgnoreCase(System.getProperty("livelylighting.rainbowFineColor", "true"));
+    /**
+     * Where meshes bake the lights (the lightmap renderer, a shader pack), a rainbow moves on every this many ticks: each new
+     * colour relights the blocks round the light and rebuilds their meshes (0.13.3). {@code -Dlivelylighting.rainbowMeshTicks}.
+     */
+    private static final int RAINBOW_MESH_TICKS = Math.max(1, Math.min(20, Integer.getInteger("livelylighting.rainbowMeshTicks", 4)));
     private static Boolean sentTransmission, sentPropagation;
     private static int sentLights = -1, sentBudget = -1, sentInterval = -1;
     private static float sentDistance = -1f;
@@ -82,6 +97,11 @@ final class ColorfulBridge {
                 absorbers = sinkType.getField("ABSORB").getInt(null) == net.cama.livelylighting.dynamiclighting.engine.LightData.ABSORB;
             } catch (ReflectiveOperationException | RuntimeException e) {
                 absorbers = false;
+            }
+            try {
+                fineColor = sinkType.getField("FINE_COLOR").getInt(null);
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                fineColor = 0; // before 2.14.13: a rainbow steps through the sixteen shades of each channel
             }
             try {
                 shipsOnly = sinkType.getField("SHIPS_ONLY").getInt(null);
@@ -402,11 +422,22 @@ final class ColorfulBridge {
         List<DynamicLight> lights = engine.lights();
         // each ship's axes once a gathering, for its lamps (0.11.4)
         java.util.Map<Long, float[]> axes = null;
+        // the moment rainbows are drawn at (0.13.3): the frame's, or where meshes bake the light a step every few ticks
+        double rainbowTicks = net.camacraft.camafy.light.Rainbow.ticks(level, partialTick);
+        if (meshLighting) rainbowTicks = Math.floor(rainbowTicks / RAINBOW_MESH_TICKS) * RAINBOW_MESH_TICKS;
         for (DynamicLight light : lights) {
             boolean absorbs = net.cama.livelylighting.dynamiclighting.engine.LightData.isAbsorber(light.rgb);
             if (absorbs && !absorbers) continue;
             Vec3 p = light.mover.at(partialTick);
-            int rgb = absorbs || blacklights ? light.rgb : net.cama.livelylighting.dynamiclighting.engine.LightData.shown(light.rgb);
+            int rgb;
+            if (net.cama.livelylighting.dynamiclighting.engine.LightData.isRainbow(light.rgb)) {
+                // a colour running round the rainbow, worked out for this frame; at eight bits a channel where Colorful Lighting
+                // takes it, so it doesn't step from shade to shade (-1: rainbows switched off, plain light)
+                rgb = net.cama.livelylighting.dynamiclighting.engine.LightData.rainbowAt(light.rgb, rainbowTicks);
+                if (rgb >= 0 && rainbowFineColor && !meshLighting) rgb |= fineColor;
+            } else {
+                rgb = absorbs || blacklights ? light.rgb : net.cama.livelylighting.dynamiclighting.engine.LightData.shown(light.rgb);
+            }
             if (light.kind == DynamicLight.Kind.WORLD_LAMP) {
                 // a lamp of the world for the ships beside it (0.9.0): on ships' blocks alone, or not at all
                 if (!shipFlags || meshLighting) continue;

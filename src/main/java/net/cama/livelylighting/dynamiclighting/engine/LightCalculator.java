@@ -153,6 +153,11 @@ public class LightCalculator {
             float focus = json.get("focus").getAsFloat();
             if (Float.isFinite(focus)) data.focus = Math.max(0.05f, Math.min(1f, focus));
         }
+        // an entity drawn at least this bright in its light's colour (0.13.3, an entity definition's "glow")
+        if (json.has("glow") && json.get("glow").isJsonPrimitive()) {
+            float glow = json.get("glow").getAsFloat();
+            if (Float.isFinite(glow)) data.glow = Math.max(0f, Math.min(15f, glow));
+        }
         // the click of a light switched by its tag (0.12.4, source.LightSwitches): "none" for silence
         if (json.has("toggle_sound") && json.get("toggle_sound").isJsonPrimitive()) data.toggleOn = parseSounds(json.get("toggle_sound").getAsString());
         if (json.has("toggle_sound_off") && json.get("toggle_sound_off").isJsonPrimitive()) data.toggleOff = parseSounds(json.get("toggle_sound_off").getAsString());
@@ -195,18 +200,21 @@ public class LightCalculator {
     /**
      * {@code #RRGGBB}, {@code RRGGBB} or {@code 0xRRGGBB}; since 0.7.0 also {@code uv}, {@code blacklight} or
      * {@code ultraviolet} ({@link LightData#BLACKLIGHT}) and the sixteen dye names ({@code red}, {@code light_blue}, ...);
-     * -1 for anything else (the default colour).
+     * since 0.13.3 {@code rainbow}, {@code rainbow:<seconds>} or {@code rainbow:<seconds>:<phase>} (a colour running round the
+     * rainbow once in that many seconds, 6 by default and 2 at least, starting the phase of the way round, 0 to 1:
+     * {@link LightData#isRainbow}); -1 for anything else (the default colour).
      */
     public static int parseColor(String text) {
         if (text == null) return -1;
         String s = text.trim();
         String name = s.toLowerCase(java.util.Locale.ROOT);
         if (name.equals("uv") || name.equals("blacklight") || name.equals("ultraviolet")) return LightData.BLACKLIGHT;
+        if (name.equals("rainbow") || name.startsWith("rainbow:")) return parseRainbow(name);
         // a light that absorbs (0.8.0): all light, or the channels of a colour after "absorb:" ("absorb:#00FFFF" leaves red)
         if (name.equals("absorb") || name.equals("dark") || name.equals("darkness") || name.equals("void")) return LightData.ABSORB | 0xFFFFFF;
         if (name.startsWith("absorb:")) {
             int of = parseColor(s.substring("absorb:".length()));
-            return of >= 0 && of != LightData.BLACKLIGHT && !LightData.isAbsorber(of) ? LightData.ABSORB | of : LightData.ABSORB | 0xFFFFFF;
+            return of >= 0 && of != LightData.BLACKLIGHT && !LightData.isAbsorber(of) && !LightData.isRainbow(of) ? LightData.ABSORB | of : LightData.ABSORB | 0xFFFFFF;
         }
         net.minecraft.world.item.DyeColor dye = net.minecraft.world.item.DyeColor.byName(name, null);
         if (dye != null) return dye.getTextColor() & 0xFFFFFF;
@@ -218,6 +226,21 @@ public class LightCalculator {
         } catch (NumberFormatException e) {
             return -1;
         }
+    }
+
+    /** {@code rainbow[:seconds[:phase]]} as Camafy's rainbow code (0.13.3); a number that doesn't read takes its default. */
+    static int parseRainbow(String name) {
+        String[] parts = name.split(":");
+        float seconds = net.camacraft.camafy.light.Rainbow.DEFAULT_SECONDS, phase = 0f;
+        try {
+            if (parts.length > 1 && !parts[1].isBlank()) seconds = Float.parseFloat(parts[1].trim());
+        } catch (NumberFormatException ignored) {
+        }
+        try {
+            if (parts.length > 2 && !parts[2].isBlank()) phase = Float.parseFloat(parts[2].trim());
+        } catch (NumberFormatException ignored) {
+        }
+        return net.camacraft.camafy.light.Rainbow.code(seconds, phase);
     }
 
     private static void loadItemDefinitions() {
@@ -291,6 +314,7 @@ public class LightCalculator {
         File[] files = dir.listFiles((d, name) -> name.endsWith(".json"));
         if (files == null) return;
 
+        List<String> absent = new ArrayList<>();
         for (File file : files) {
             try (FileReader reader = new FileReader(file)) {
                 JsonObject json = GSON.fromJson(reader, JsonObject.class);
@@ -303,9 +327,14 @@ public class LightCalculator {
                     String patternStr = id.substring(6);
                     regexEntities.add(new RegexEntityData(Pattern.compile(patternStr), data));
                 } else {
-                    EntityType<?> type = ForgeRegistries.ENTITY_TYPES.getValue(ResourceLocation.parse(id));
+                    // an id this game has no entity type for (its mod isn't installed, a typo) is left out (0.13.2): the
+                    // entity type registry answers an unknown id with its default, the pig, and every pig took the light
+                    // of a definition for another mod's entity (the pack's Tinkers' glow ball: pigs glowing at level 8)
+                    EntityType<?> type = registeredEntityType(id);
                     if (type != null) {
                         entityCache.put(type, data);
+                    } else {
+                        absent.add(id);
                     }
                 }
 
@@ -314,6 +343,38 @@ public class LightCalculator {
                 e.printStackTrace();
             }
         }
+        if (!absent.isEmpty()) {
+            com.mojang.logging.LogUtils.getLogger().info("[LivelyLighting] {} entity definition(s) name an entity this game doesn't have (its mod isn't installed?), left out: {}",
+                    absent.size(), absent);
+        }
+    }
+
+    /**
+     * The entity type registered under an id, or null when there is none (0.13.2). {@code getValue} alone gives the registry's
+     * default (the pig) for an id nobody registered.
+     */
+    @org.jetbrains.annotations.Nullable
+    static EntityType<?> registeredEntityType(String id) {
+        ResourceLocation key = ResourceLocation.tryParse(id == null ? "" : id.trim());
+        if (key == null || !ForgeRegistries.ENTITY_TYPES.containsKey(key)) return null;
+        EntityType<?> type = ForgeRegistries.ENTITY_TYPES.getValue(key);
+        return type != null && key.equals(ForgeRegistries.ENTITY_TYPES.getKey(type)) ? type : null;
+    }
+
+    /**
+     * The light the entity definitions alone give an entity type (0.13.2): its exact-id definition, else the first pattern that
+     * names it; empty for none. Rules on top of them (burning, glowing, held items) are not in it. For tests and tools.
+     */
+    public static LightData definitionOf(EntityType<?> type) {
+        if (type == null) return EMPTY_LIGHT_DATA;
+        LightData cached = entityCache.get(type);
+        if (cached != null) return cached;
+        ResourceLocation key = ForgeRegistries.ENTITY_TYPES.getKey(type);
+        String id = String.valueOf(key);
+        for (RegexEntityData regex : regexEntities) {
+            if (regex.pattern.matcher(id).matches()) return regex.data;
+        }
+        return EMPTY_LIGHT_DATA;
     }
 
     /** A list of sounds as a definition writes them ({@code id}, {@code id:volume}, {@code id:volume:pitch}, comma-separated; 0.12.4). */

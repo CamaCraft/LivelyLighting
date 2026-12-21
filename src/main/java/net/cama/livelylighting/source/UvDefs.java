@@ -228,7 +228,7 @@ public final class UvDefs {
     public static float[] glow(JsonObject json) {
         if (!json.has("glow_color")) return null;
         int rgb = LightCalculator.parseColor(json.get("glow_color").getAsString());
-        if (rgb < 0 || rgb == LightData.BLACKLIGHT || LightData.isAbsorber(rgb)) return null;
+        if (rgb < 0 || rgb == LightData.BLACKLIGHT || LightData.isAbsorber(rgb) || LightData.isRainbow(rgb)) return null;
         float strength = json.has("strength") ? json.get("strength").getAsFloat() : 1f;
         if (!(strength > 0f)) return null;
         float from = json.has("min_brightness") ? clamp01(json.get("min_brightness").getAsFloat()) : 0f;
@@ -262,7 +262,7 @@ public final class UvDefs {
             // a colour then
         }
         int rgb = LightCalculator.parseColor(text);
-        if (rgb < 0 || rgb == LightData.BLACKLIGHT || LightData.isAbsorber(rgb)) return -1f;
+        if (rgb < 0 || rgb == LightData.BLACKLIGHT || LightData.isAbsorber(rgb) || LightData.isRainbow(rgb)) return -1f;
         float r = ((rgb >> 16) & 0xFF) / 255f, g = ((rgb >> 8) & 0xFF) / 255f, b = (rgb & 0xFF) / 255f;
         float mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b)), d = mx - mn;
         if (d < 1.0e-4f) return -1f;

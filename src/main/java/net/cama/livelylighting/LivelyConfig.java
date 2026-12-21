@@ -323,6 +323,10 @@ public class LivelyConfig {
         // What is listed in config/livelylighting/uv_definitions glows under ultraviolet whatever its own colours (a
         // scorpion, a jellyfish, bone). Drawn by Colorful Lighting 2.14.0 and newer; off: only saturated colours glow.
         public boolean uv_reactive_entities = true;
+        // Lights whose colour runs round the rainbow (0.13.3: "rainbow" as a definition's colour, other mods' lights through
+        // Camafy's LightSource.rainbow; a stoneling, a kart with star power) change colour smoothly, once round in some
+        // seconds. Off: they are drawn in plain light of their level, with no colour of their own and nothing changing.
+        public boolean rainbow_lights = true;
     }
 
     public static class Experimental {
@@ -398,7 +402,12 @@ public class LivelyConfig {
             "twilightforest:fiery_blood|6|false|null|null|null|#FF4A1E",
             "twilightforest:fiery_tears|6|false|null|null|null|#FF4A1E",
             "umbral_skies:fiery_gloves|6|false|null|null|null|#FF7A2A",
-            "regex:kubejs:fiery_[a-z0-9_]+|9|false|null|null|null|#FF7A2A"
+            "regex:kubejs:fiery_[a-z0-9_]+|9|false|null|null|null|#FF7A2A",
+            // Iron's Spells 'n Spellbooks (0.13.4): a bottle of lightning, the energized core and the pyrium staff's burning orb
+            // glow in the hand and on the ground (its glowing blocks already light as block items)
+            "irons_spellbooks:lightning_bottle|6|false|null|null|null|#A8D8FF",
+            "irons_spellbooks:energized_core|5|false|null|null|null|#79D6FC",
+            "irons_spellbooks:pyrium_staff|7|false|null|null|null|#FF8A2A"
     );
     /** The ids of {@link #ADDED_ITEMS} already written once into the folder (not a definition: the loaders read .json only). */
     private static final Path ADDED_ITEMS_FILE = ITEM_DEFINITIONS_DIR.resolve("added-defaults.txt");
@@ -462,7 +471,41 @@ public class LivelyConfig {
             "minecraft:firework_rocket|8",
             "minecraft:vex|4",
             "minecraft:warden|4",
-            "minecraft:creaking|3"
+            "minecraft:creaking|3",
+            // Iron's Spells 'n Spellbooks (0.13.4): what its spells leave in the world that is drawn glowing, in the colours
+            // Colorful Lighting 2.14.15 gives them (the portal purple, fire orange, lightning and frost blue, eldritch teal).
+            // Its fireballs, bolts, comets, missiles, wisps and the fire boss are the pack's own files. Particle-only spells
+            // that burn (the wall of fire, fire breath, fields and eruptions) light where they are; a volley's many small
+            // arrows and a ring of tentacles are kept faint, and lights near each other merge on the client.
+            "irons_spellbooks:portal|10",
+            "irons_spellbooks:black_hole|8",
+            "irons_spellbooks:eldritch_blast|8",
+            "irons_spellbooks:ray_of_frost|8",
+            "irons_spellbooks:electrocute|8",
+            "irons_spellbooks:lightning_strike|12",
+            "irons_spellbooks:thunderstep_orb|7",
+            "irons_spellbooks:magic_arrow|7",
+            "irons_spellbooks:small_magic_arrow|5",
+            "irons_spellbooks:shield|5",
+            "irons_spellbooks:ender_chain|5",
+            "irons_spellbooks:summoned_sword|5",
+            "irons_spellbooks:summoned_claymore|5",
+            "irons_spellbooks:summoned_rapier|5",
+            "irons_spellbooks:echoing_sword|5",
+            "irons_spellbooks:echoing_arrow|5",
+            "irons_spellbooks:spectral_hammer|6",
+            "irons_spellbooks:ominous_fire_orb|8",
+            "irons_spellbooks:dead_king_soul|6",
+            "irons_spellbooks:dead_king|4",
+            "irons_spellbooks:sculk_tentacle|4",
+            "irons_spellbooks:wall_of_fire|12",
+            "irons_spellbooks:fire_field|9",
+            "irons_spellbooks:fire_eruption|10",
+            "irons_spellbooks:fire_breath|10",
+            "irons_spellbooks:fiery_dagger|5",
+            "irons_spellbooks:dragon_breath|8",
+            "irons_spellbooks:dragon_breath_pool|6",
+            "irons_spellbooks:summoned_vex|4"
     );
     /** The ids of {@link #ADDED_ENTITIES} already written once into the folder (not a definition: the loader reads .json only). */
     private static final Path ADDED_ENTITIES_FILE = ENTITY_DEFINITIONS_DIR.resolve("added-defaults.txt");

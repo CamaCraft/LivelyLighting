@@ -42,6 +42,11 @@ public final class ClientLights {
 
     public static void init() {
         LightSourceNet.setClientModeSink(ClientLightMode::accept);
+        // rainbows shown anywhere on the client (a beam's or a laser's colour) at the frame being drawn (0.13.3)
+        net.cama.livelylighting.dynamiclighting.engine.LightData.rainbowTime = () -> {
+            net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+            return mc.level == null ? System.currentTimeMillis() / 50.0 : net.camacraft.camafy.light.Rainbow.ticks(mc.level, mc.getPartialTick());
+        };
         MinecraftForge.EVENT_BUS.addListener(ClientLights::onClientTick);
         // a ship's chunk or lamp that came since the last tick is drawn on the next frame (0.11.3)
         if (ShipLamps.EVENTS) MinecraftForge.EVENT_BUS.addListener(ClientLights::onRenderTick);

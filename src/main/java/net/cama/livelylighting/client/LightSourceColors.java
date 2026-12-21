@@ -241,6 +241,9 @@ public final class LightSourceColors {
                 continue;
             }
             if (c < 0) continue;
+            // a rainbow's light block is plain light (0.13.3): a light block that changed colour would relight its blocks
+            // several times a second
+            if (net.cama.livelylighting.dynamiclighting.engine.LightData.isRainbow(c)) continue;
             // a light block can only be a colour: a blacklight's is its violet
             c = net.cama.livelylighting.dynamiclighting.engine.LightData.shown(c);
             int sourceLevel = LightSources.levelOf(sources[i]);

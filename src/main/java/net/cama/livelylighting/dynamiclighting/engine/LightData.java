@@ -25,8 +25,8 @@ public class LightData {
     /** Reach in blocks; 0 means the default for the shape (a point's level, a spot's {@link LightShape#DEFAULT_SPOT_RANGE}). */
     public final float range;
     /**
-     * {@code 0xRRGGBB}, {@link #BLACKLIGHT} for ultraviolet, or -1 for the colour Colorful Lighting gives the item or block
-     * (white without it).
+     * {@code 0xRRGGBB}, {@link #BLACKLIGHT} for ultraviolet, a rainbow ({@link #isRainbow}, 0.13.3), or -1 for the colour
+     * Colorful Lighting gives the item or block (white without it).
      */
     public final int color;
     /**
@@ -46,6 +46,12 @@ public class LightData {
      */
     public float focus = LightShape.INNER_SHARE;
     /**
+     * How bright the entity a definition lights is drawn at least, in its light's colour (0.13.3, {@code "glow"} in an entity
+     * definition, 0 to 15): a creature that glows more than it lights the place round it. Its own light then leaves it out
+     * (the glow stands for it). 0: none, the entity is lit by its own light as by any other.
+     */
+    public float glow;
+    /**
      * The sounds of switching this light on and off by its tag (0.12.4, {@code "toggle_sound"} and {@code "toggle_sound_off"} in
      * an item definition, {@code source.LightSwitches}); null: the config's ({@code toggle_sound_on}, {@code toggle_sound_off}),
      * an empty list: none.
@@ -56,6 +62,7 @@ public class LightData {
     /** Copies what is set on a definition after it is made (focus, switch sounds) to a copy of it; the copy. */
     private LightData carry(LightData to) {
         to.focus = focus;
+        to.glow = glow;
         to.toggleOn = toggleOn;
         to.toggleOff = toggleOff;
         return to;
@@ -86,8 +93,36 @@ public class LightData {
         return rgb >= 0 && (rgb & ABSORB) != 0;
     }
 
-    /** A light's colour as plain {@code 0xRRGGBB}: a blacklight's violet, any other colour itself, -1 kept. */
+    /**
+     * Whether a colour runs round the rainbow (0.13.3): Camafy's {@code light.Rainbow} code ({@code "rainbow"} in a definition,
+     * {@code LightSource.rainbow} from another mod), its period and phase in it. The client module works the colour out every
+     * frame where it draws the light; light blocks and the server's rules take no colour from it.
+     */
+    public static boolean isRainbow(int rgb) {
+        return net.camacraft.camafy.light.Rainbow.is(rgb);
+    }
+
+    /**
+     * The game's time rainbows are shown at when no moment is given, in ticks: the client module sets it to the frame being
+     * drawn; elsewhere the wall clock in ticks.
+     */
+    public static volatile java.util.function.DoubleSupplier rainbowTime = () -> System.currentTimeMillis() / 50.0;
+
+    /**
+     * A rainbow's colour at a moment in the game's ticks, any other colour as it is; -1 (plain light) for a rainbow while
+     * {@code client.rainbow_lights} is off.
+     */
+    public static int rainbowAt(int rgb, double ticks) {
+        if (!isRainbow(rgb)) return rgb;
+        return net.cama.livelylighting.LivelyConfig.get().client.rainbow_lights ? net.camacraft.camafy.light.Rainbow.rgbAt(rgb, ticks) : -1;
+    }
+
+    /**
+     * A light's colour as plain {@code 0xRRGGBB}: a blacklight's violet, a rainbow's colour now ({@link #rainbowTime}; -1 while
+     * rainbows are switched off), any other colour itself, -1 kept.
+     */
     public static int shown(int rgb) {
+        if (isRainbow(rgb)) return rainbowAt(rgb, rainbowTime.getAsDouble());
         return rgb == BLACKLIGHT ? BLACKLIGHT_SHOWN : isAbsorber(rgb) ? 0 : rgb;
     }
 
@@ -178,6 +213,7 @@ public class LightData {
                Float.compare(coneDegrees, that.coneDegrees) == 0 &&
                Float.compare(range, that.range) == 0 &&
                Float.compare(focus, that.focus) == 0 &&
+               Float.compare(glow, that.glow) == 0 &&
                color == that.color &&
                Objects.equals(colorNbt, that.colorNbt) &&
                Objects.equals(zoom, that.zoom) &&

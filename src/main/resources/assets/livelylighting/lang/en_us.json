@@ -1,5 +1,5 @@
 {
-  "block.livelylighting.headlight": "Headlight",
+  "block.livelylighting.headlight": "Spotlight",
   "block.livelylighting.headlight.tooltip.beam": "Beam: %s",
   "block.livelylighting.headlight.tooltip.colour": "Colour: %s",
   "block.livelylighting.headlight.tooltip.aim": "Tilted %s°, turned %s°",

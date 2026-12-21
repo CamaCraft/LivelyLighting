@@ -398,13 +398,28 @@ final class ClientClusters {
         float target = s.live ? LightClusters.target(base, peak, effective) : base;
         s.end = end;
         s.age++;
-        // the colour: its coloured members' by their levels, eased
+        // the colour: its coloured members' by their levels, eased. A rainbow member counts at its colour of this tick; a group
+        // whose coloured members are all the same rainbow is that rainbow itself, drawn round the rainbow with them (0.13.3)
         float r = 0, g = 0, b = 0, weight = 0;
+        int rainbow = 0;
+        boolean onlyRainbow = true;
+        // the member's colour taken every four ticks: the mixed colour is eased anyway, and where meshes bake the merged light
+        // each new colour relights its blocks
+        double rainbowTicks = Math.floor(net.camacraft.camafy.light.Rainbow.ticks(level, 1.0f) / 4.0) * 4.0;
         for (DynamicLight m : members) {
             if (m.rgb < 0) continue;
-            r += ((m.rgb >> 16) & 0xFF) * m.level;
-            g += ((m.rgb >> 8) & 0xFF) * m.level;
-            b += (m.rgb & 0xFF) * m.level;
+            int c = m.rgb;
+            if (net.cama.livelylighting.dynamiclighting.engine.LightData.isRainbow(c)) {
+                if (rainbow == 0) rainbow = c;
+                else if (rainbow != c) onlyRainbow = false;
+                c = net.cama.livelylighting.dynamiclighting.engine.LightData.rainbowAt(c, rainbowTicks);
+                if (c < 0) continue; // rainbows switched off: plain light
+            } else {
+                onlyRainbow = false;
+            }
+            r += ((c >> 16) & 0xFF) * m.level;
+            g += ((c >> 8) & 0xFF) * m.level;
+            b += (c & 0xFF) * m.level;
             weight += m.level;
         }
         if (weight > 0) {
@@ -425,6 +440,8 @@ final class ClientClusters {
             s.coloured = false;
         }
         int rgb = s.coloured ? Math.round(s.r) << 16 | Math.round(s.g) << 8 | Math.round(s.b) : -1;
+        // a group of one rainbow (0.13.3): the merged light runs round with its members, every frame
+        if (rainbow != 0 && onlyRainbow && weight > 0) rgb = rainbow;
 
         final double[] shares = share;
         final Vec3 from = offsetStart, to = offsetEnd, tickEnd = end;

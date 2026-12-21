@@ -52,7 +52,9 @@ public class LightPropagator {
             // light of all contributing entities vanishes. Snap to the nearest spot
             // that can actually host a light block.
             if (!isValidLightSpot(level, centerPos)) {
-                BlockPos snapped = findValidLightPos(level, centerPos, centerPos, 3);
+                // a free cell the light can reach in a straight line (0.13.2): a headlight's own cell is taken by its block,
+                // and without the check its light could be put on the far side of a floor or wall within three blocks
+                BlockPos snapped = findValidLightPos(level, centerPos, centerPos, 3, new Vec3(cluster.x, cluster.y, cluster.z));
                 if (snapped != null) centerPos = snapped;
             }
 

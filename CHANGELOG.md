@@ -1,5 +1,87 @@
 # Changelog
 
+## 0.13.4 — 2026-12-15
+
+### Added
+
+- **Iron's Spells 'n Spellbooks lights.** What its spells leave in the world that is drawn glowing now lights its
+  surroundings, in the colour Colorful Lighting 2.14.15 gives it: the spell portal (10, purple), the black hole (8), the
+  eldritch blast (8, teal), the ray of frost and electrocute (8, ice and lightning blue), a lightning strike (12), the
+  thunderstep orb (7), magic arrows (7) and a volley's small arrows (5), the shield (5), the ender chain, the summoned and
+  echoing swords and arrows (5, purple), the spectral hammer (6, gold), the ominous fire orb (8, soul blue), the Dead King's
+  soul (6) and the Dead King (4), sculk tentacles (4, teal), the wall of fire (12), fire fields (9), fire eruptions and
+  fire breath (10), fiery daggers (5), dragon's breath (8) and its lingering pool (6), and the summoned vex (4, as a vex).
+  Spells that are only particles but burn (the wall of fire, fire breath, fields and eruptions) light where their entity
+  is. Things that do not glow (icicles, ice spikes, roots, poison clouds, blood slashes) get no light. A bottle of
+  lightning (6), the energized core (5) and the pyrium staff (7) glow in the hand and on the ground; Iron's glowing blocks
+  already light as held block items. Each definition is written once into `config/livelylighting/entity_definitions` and
+  `item_definitions` (ids kept in `added-defaults.txt`, so a file deleted afterwards stays deleted); a file already there
+  for one of them is left as it is. Iron's fireballs, bolts, comets, missiles, wisps and the fire boss keep the
+  definitions they have.
+
+## 0.13.3 — 2026-12-13
+
+### Added
+
+- **Rainbow lights.** `"color": "rainbow"` in a definition makes a light's colour run smoothly round the rainbow (red,
+  yellow, green, cyan, blue, magenta and back) once in six seconds; `"rainbow:8"` takes eight seconds (two at the
+  fastest), `"rainbow:8:0.5"` starts half way round. Other mods give one through Camafy 0.1.155
+  (`LightSource.rainbow(seconds, phase)`). The colour is worked out every frame where the light is drawn, from the game's
+  time, so nothing is sent per tick, rainbows with the same period and phase are in step on every client, and the cycle
+  pauses with the game. With Colorful Lighting 2.14.13 and the shader renderer the colour goes to its shaders at eight bits
+  a channel (`DynamicLightSink.FINE_COLOR`), so it changes smoothly instead of through the sixteen shades of a channel
+  Colorful Lighting keeps colours in (`-Dlivelylighting.rainbowFineColor=false` for the four bits). Where meshes bake the
+  light (the lightmap renderer, under a shader pack) it moves on every four ticks (`-Dlivelylighting.rainbowMeshTicks`),
+  because each new colour relights the blocks round it. Lights that merge make a rainbow when all their coloured members
+  are the same rainbow, else their colours mixed, a rainbow member at its colour of the moment. The server module's light
+  blocks for a rainbow are plain light. `client.rainbow_lights` (on) draws every rainbow in plain light when off.
+- **An entity definition's `glow`** (0 to 15): the entity is drawn at least that bright in its light's colour, so a creature
+  can glow more than it lights the place round it. Its own light then leaves it out (the glow stands for it).
+- The pack's stonelings glow (`entity_definitions/quark_stoneling.json`, a pack file: level 7, `rainbow:8`, glow 10), so they
+  can be found in dark caves; MKW Mobility 0.1.8's karts glow round the rainbow while they have star power.
+- Measured in the main pack (harness `ll_rainbow`): the floor under a starred kart changes by at most 2.8 of 255 a frame
+  with eight-bit colours, against jumps of 5.7 (56 in a cycle) with four; nothing reaches the room under the floor a
+  stoneling stands on; the two rainbow lights cost 0.1 to 0.3 ms a frame against none at all, the same as the same lights
+  in plain light (2.87 ms with rainbows, 2.83 plain, 2.61 without, 2.70 with again).
+
+### Changed
+
+- Needs Camafy 0.1.155.
+
+## 0.13.2 — 2026-12-12
+
+### Fixed
+
+- **Pigs glowed where an entity definition named a mob of a mod that isn't installed.** The game answers an entity id nobody
+  registered with its default entity, the pig, so a definition for another mod's entity (a pack's file for Tinkers' glow ball
+  in a pack without Tinkers') gave every pig its light: drawn by the client, counted by the server's `gameplay_light`, and
+  placed as light blocks in `server_blocks` mode. A definition whose entity this game doesn't have is now left out, and the
+  ids left out are named once in the log at each load. A block definition for a block that isn't there no longer goes to air
+  either. Each side reads its own `config/livelylighting` folder (definitions are not sent between server and client), so
+  both need this version.
+- **The server module never puts a light block on the far side of a floor or wall.** A light whose own cell is taken (a
+  headlight's block, a merged light's middle inside a wall) is moved to the nearest free cell within three blocks; that cell
+  now has to be in a straight line of light from the source.
+- **A beam's light no longer counts under a floor of slabs or stairs** (`gameplay_light`, `source.LightSight`): the line from
+  a spot light to a place was stopped only by blocks that stop all light, so the server counted a headlight's 13 levels under
+  a floor of slabs (mobs kept from spawning there). A slab, stairs or any block whose own shape stops light as the game judges
+  it now stops the line where the line goes through that shape.
+- With Colorful Lighting 2.14.12, a spotlight's or a flashlight's beam no longer shows on the ceiling and floor of the room
+  under the floor it shines on: through a solid floor (beams longer than 49 blocks), down a stairwell and back under it,
+  round a floor's edge beside the lamp, or through slabs and stairs; and a room lit by many spotlights no longer has some of
+  them shining through the floor (past four long beams in view Colorful Lighting drew the rest with nothing in their way).
+  The causes were in Colorful Lighting's slabs: see its changelog. A beam lights what its straight line reaches, goes round
+  an edge by about three blocks with a soft edge, and lights what it is pointed at through an opening at full strength.
+
+### Changed
+
+- **The headlight block is called the spotlight** (its name, the settings screen's title). Its id stays
+  `livelylighting:headlight`, so placed spotlights, items and recipes in existing worlds are kept.
+
+### Added
+
+- `LightCalculator.definitionOf(EntityType)`: the light the entity definitions alone give a type, for tests and tools.
+
 ## 0.13.1 — 2026-12-09
 
 ### Fixed

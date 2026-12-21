@@ -43,7 +43,11 @@ public final class LightSight {
             if (world.isOutsideBuildHeight(pos)) return null;
             BlockState state = loadedState(world, pos);
             if (state == null) return clearWhereUnloaded ? null : Boolean.FALSE;
-            return blocks(world, pos, state) ? Boolean.FALSE : null;
+            if (blocks(world, pos, state)) return Boolean.FALSE;
+            // a block whose own shape stops light as vanilla judges it (slabs, stairs: useShapeForLightOcclusion) stops the
+            // line where the line goes through that shape (0.13.2): a beam counted under a floor of slabs before
+            if (state.useShapeForLightOcclusion() && state.getOcclusionShape(world, pos).clip(from, to, pos) != null) return Boolean.FALSE;
+            return null;
         }, world -> Boolean.TRUE);
     }
 }

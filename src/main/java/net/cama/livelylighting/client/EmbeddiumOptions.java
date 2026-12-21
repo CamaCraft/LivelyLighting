@@ -106,7 +106,7 @@ public final class EmbeddiumOptions {
         OptionGroup beams = OptionGroup.createBuilder()
                 .add(OptionImpl.createBuilder(boolean.class, storage)
                         .setName(Component.literal("Spot Beams"))
-                        .setTooltip(Component.literal("A faint cone in the air along every spot light (headlights, flashlights)."))
+                        .setTooltip(Component.literal("A faint cone in the air along every spot light (spotlights, flashlights)."))
                         .setControl(TickBoxControl::new)
                         .setBinding((c, v) -> c.spot_beams = v, c -> c.spot_beams)
                         .setImpact(OptionImpact.LOW)
