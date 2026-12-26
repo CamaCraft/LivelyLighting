@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.14.2 — 2026-12-26
+
+### Fixed
+
+- **Lasers read the light filters of Colorful Lighting 2.15.0.** That version looks a block's filter up another way. Without
+  this a laser only knew the dye colours of stained glass, and went through slime and honey blocks, and through whatever a
+  resource pack filters, as if they were clear. Older versions work as before.
+- A burning ship's light has the new colour of fire of Colorful Lighting 2.15.0 (`#ffb340`) where its colours can't be read.
+
+## 0.14.1 — 2026-12-25
+
+### Fixed
+
+- **A headlight block, and a flashlight in an item frame, no longer light the back of a wall in their beam** (with
+  Colorful Lighting 2.14.19). Their light goes round a wall's edges, and with a reach of 63 blocks those few blocks
+  cost it almost nothing. It is now gone after 4 blocks of way round. Carried lights and headlights on ships keep the
+  gentler fade, which stays smooth as they move.
+
+## 0.14.0 — 2026-12-24
+
+### Added
+
+- **Lasers bend** (`client.laser_optics`, on; `-Dlivelylighting.laserOptics=false` for a run; `LaserPath`).
+  - **Water** refracts a beam going in and coming out, by water's own index (1.333), and throws a part of it back: a few
+    percent from above, more the shallower it falls, and all of it from below past 48.6 degrees off the upright.
+  - **Mirrors** (iron blocks by default) reflect it, on Valkyrien Skies ships too, turned as the ship is.
+  - **Crystals** (by default amethyst clusters and large buds, and the crystal clusters of Biomes O' Plenty, Galosphere,
+    Genesis and Quark) split it into the colours it is made of: a white laser comes out a rainbow of seven beams, fanned
+    out from red to violet; a red one comes out red. A crystal is hit where it is drawn, not only on the lower half
+    the game clicks it by.
+  - **`config/livelylighting/laser_definitions/*.json`** says which blocks are mirrors and crystals (`LaserDefs`): ids,
+    wildcards, `regex:` and block tags, an `effect`, a `strength` (the share of the light that goes on) and an optional
+    `color` that colours the light as stained glass does. Without one a crystal lets every colour through, whatever its
+    own. Read again by `/ll reload` and F3 + T.
+  - A beam bends up to 8 times, into 24 pieces at most, within the laser's range. It still costs one light: where its
+    strongest part ends. Stained and tinted glass colour and dim every piece as they did the first.
+  - The pieces after the first bend are looked for in the chunk sections the client holds, not with the game's own ray,
+    which is too slow to ask for each of them in every frame. They are drawn in the same batch as the beam.
+- Bent lasers are each client's own picture: nothing is sent, and no server setting changes them.
+- **"Reset to Defaults"** at the end of the Lively Lighting page in Embeddium's video settings: it fills in the default of
+  every setting on the page, and Apply keeps them or Undo takes them back. A pack with defaults of its own names them in
+  `config/livelylighting/pack_defaults.json`, written like `livelylighting.json` with only the keys that differ.
+
+### Fixed
+
+- A laser crossing from one chunk section into the next could take the tint of a block at the section's far side.
+
 ## 0.13.4 — 2026-12-15
 
 ### Added

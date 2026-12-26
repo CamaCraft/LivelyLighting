@@ -69,6 +69,11 @@ public final class DynamicLight {
     /** The beam of a laser whose landing spot this light is (0.12.0); null for every other light. Set once before publishing. */
     @Nullable
     public Laser laser;
+    /**
+     * A beam fixed in its place in the world (0.14.1): a headlight block's, a lit item's in a frame; never one that is carried or
+     * on a ship. Colorful Lighting lets its light fade faster round what stands in it. Set once before publishing.
+     */
+    public boolean fixed;
 
     public DynamicLight(long ownerKey, Kind kind, Mover mover, @Nullable Mover direction, float level, int rgb, LightShape shape,
                         float outerDegrees, float range, Falloff falloff) {
@@ -112,6 +117,7 @@ public final class DynamicLight {
         copy.ship = ship;
         copy.shipPos = shipPos;
         copy.laser = laser;
+        copy.fixed = fixed;
         return copy;
     }
 

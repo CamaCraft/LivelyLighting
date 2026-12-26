@@ -5,6 +5,7 @@ import net.cama.livelylighting.LivelyConfig;
 import net.cama.livelylighting.LivelyLighting;
 import net.cama.livelylighting.dynamiclighting.engine.LightCalculator;
 import net.cama.livelylighting.source.PlacedLight;
+import net.cama.livelylighting.source.LaserDefs;
 import net.cama.livelylighting.source.UvDefs;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -94,6 +95,26 @@ public class HeldLightTests {
             if (UvDefs.get(EntityType.SKELETON) == null) helper.fail("the skeleton is not on the default list");
             if (UvDefs.get(EntityType.COW) != null) helper.fail("a cow is on the list");
         }
+        helper.succeed();
+    }
+
+    /** What bends a laser (0.14.0): a definition is read as written, and the files written into an empty folder name iron and amethyst. */
+    @GameTest(template = PLATFORM, batch = "heldLight")
+    public static void aLaserDefinitionIsReadAsWritten(GameTestHelper helper) {
+        JsonObject json = new JsonObject();
+        json.addProperty("effect", "crystal");
+        json.addProperty("strength", 0.5f);
+        json.addProperty("color", "#800000");
+        LaserDefs.Optic optic = LaserDefs.optic(json);
+        if (optic == null || !optic.crystal() || optic.strength() != 0.5f) helper.fail("the crystal is not as written: " + optic);
+        if (!optic.tints() || optic.r() != 1f || optic.g() != 0f || optic.b() != 0f) helper.fail("its colour is not red: " + optic);
+        json.addProperty("effect", "lens");
+        if (LaserDefs.optic(json) != null) helper.fail("an effect this mod doesn't know was taken for one");
+        LaserDefs.reload();
+        LaserDefs.Optic iron = LaserDefs.of(Blocks.IRON_BLOCK.defaultBlockState());
+        if (iron == null || iron.crystal() || iron.tints()) helper.fail("an iron block is no plain mirror: " + iron);
+        if (!LaserDefs.isCrystal(Blocks.AMETHYST_CLUSTER.defaultBlockState())) helper.fail("an amethyst cluster is no crystal");
+        if (LaserDefs.of(Blocks.STONE.defaultBlockState()) != null) helper.fail("stone bends a laser");
         helper.succeed();
     }
 

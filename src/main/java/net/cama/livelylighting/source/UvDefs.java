@@ -200,7 +200,7 @@ public final class UvDefs {
         version++;
     }
 
-    private static List<String> strings(JsonObject json, String many, String one) {
+    static List<String> strings(JsonObject json, String many, String one) {
         List<String> out = new ArrayList<>();
         for (String name : new String[]{many, one}) {
             JsonElement el = json.get(name);

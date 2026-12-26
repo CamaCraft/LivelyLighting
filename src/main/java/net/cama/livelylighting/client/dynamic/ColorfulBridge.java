@@ -87,6 +87,11 @@ final class ColorfulBridge {
             } catch (ReflectiveOperationException | RuntimeException e) {
                 structure = null;
             }
+            try {
+                fixed = lookup.findVirtual(sinkType, "fixed", MethodType.methodType(void.class, long.class));
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                fixed = null; // before 2.14.19: a fixed beam goes round what stands in it as a carried one does
+            }
             MethodHandle register = lookup.findStatic(compat, "registerExternalProvider", MethodType.methodType(void.class, providerType));
             try {
                 blacklights = sinkType.getField("BLACKLIGHT").getInt(null) == net.cama.livelylighting.dynamiclighting.engine.LightData.BLACKLIGHT;
@@ -270,6 +275,8 @@ final class ColorfulBridge {
      */
     private static final boolean SHIP_GRID = !"false".equalsIgnoreCase(System.getProperty("livelylighting.shipGrid", "true"));
     private static MethodHandle structure;
+    /** Colorful Lighting's {@code DynamicLightSink.fixed} (2.14.19): a beam that stays in its place; null for an older one. */
+    private static MethodHandle fixed;
 
     /**
      * The rotation from the world's axes to a ship's at a moment of the frame, row by row (the ship's own size taken out: only
@@ -451,6 +458,7 @@ final class ColorfulBridge {
             if (light.isSpot()) {
                 Vec3 d = light.direction.at(partialTick);
                 spot.invoke(sink, light.ownerKey, p.x, p.y, p.z, d.x, d.y, d.z, light.outerDegrees, light.innerDegrees(), light.levelAtFrame(partialTick), rgb, light.range);
+                if (light.fixed && fixed != null) fixed.invoke(sink, light.ownerKey);
             } else if (light.stretch == 1f) {
                 point.invoke(sink, light.ownerKey, p.x, p.y, p.z, light.levelAtFrame(partialTick), rgb, light.falloff.ordinal(), light.range);
             } else if (pointStretched != null) {

@@ -129,6 +129,7 @@ public class LightCalculator {
         loadEntityDefinitions();
         net.cama.livelylighting.source.BlockLightDefs.reload();
         net.cama.livelylighting.source.UvDefs.reload();
+        net.cama.livelylighting.source.LaserDefs.reload();
         net.cama.livelylighting.source.PlacedLight.forget();
     }
 

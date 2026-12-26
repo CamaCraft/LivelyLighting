@@ -41,7 +41,7 @@ import java.util.List;
 public final class ShipFireLightColor {
     private static final Logger LOGGER = LogUtils.getLogger();
     /** Colorful Lighting's minecraft:fire colour, should its config not be readable. */
-    private static final int DEFAULT_FIRE_COLOR = 0xFF894D;
+    private static final int DEFAULT_FIRE_COLOR = 0xFFB340;
     /** Ticks between two looks at the ships round the camera. */
     private static final int REFRESH_TICKS = 2;
     /** How far from the camera burning ships are looked for (blocks). */

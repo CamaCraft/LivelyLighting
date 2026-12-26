@@ -31,6 +31,8 @@ public class LivelyConfig {
     public static final Path BLOCK_DEFINITIONS_DIR = CONFIG_DIR.resolve("block_definitions");
     /** What glows under ultraviolet whatever its own colours (0.10.0). */
     public static final Path UV_DEFINITIONS_DIR = CONFIG_DIR.resolve("uv_definitions");
+    /** What bends a laser: mirrors and crystals (0.14.0). */
+    public static final Path LASER_DEFINITIONS_DIR = CONFIG_DIR.resolve("laser_definitions");
 
     private static LivelyConfig instance;
 
@@ -238,6 +240,10 @@ public class LivelyConfig {
         // from the hand and dims as it widens, and so does the spot where it lands. Real pointers spread about 1; a little
         // more reads better at the game's scale. Up close the beam looks the same at any value.
         public double laser_divergence = 1.5;
+
+        // What bends a laser (0.14.0): water refracts it, and the blocks of laser_definitions/ throw it back or split it into
+        // its colours. False: water lets it straight through, the others stop it.
+        public boolean laser_optics = true;
         // A light held in the hand (a flashlight, a laser, any held beam) trails a quick turn, 0 to 1 (0.12.1): the share of
         // the first-person hand's own lag behind the view the beam takes. 1 points it along the lagged look, 0 keeps it on the
         // crosshair. This client's setting, for its own light and for every other player's it sees.
@@ -548,6 +554,7 @@ public class LivelyConfig {
             addNewDefaultEntities();
             net.cama.livelylighting.source.BlockLightDefs.generateDefaults();
             net.cama.livelylighting.source.UvDefs.generateDefaults();
+            net.cama.livelylighting.source.LaserDefs.generateDefaults();
         } catch (IOException e) {
             e.printStackTrace();
         }
@@ -595,6 +602,24 @@ public class LivelyConfig {
             instance = new LivelyConfig();
             save();
         }
+    }
+
+    /**
+     * What the settings page's reset goes back to (0.14.0): the mod's own defaults, or a pack's where it has others. A pack
+     * names its own in {@code config/livelylighting/pack_defaults.json}, written as livelylighting.json is, with only the
+     * keys that differ.
+     */
+    public static Client clientDefaults() {
+        File file = CONFIG_DIR.resolve("pack_defaults.json").toFile();
+        if (file.exists()) {
+            try (FileReader reader = new FileReader(file)) {
+                LivelyConfig pack = GSON.fromJson(reader, LivelyConfig.class);
+                if (pack != null && pack.client != null) return pack.client;
+            } catch (Exception e) {
+                LOGGER.error("Could not read {}; the mod's own defaults are used", file.getName(), e);
+            }
+        }
+        return new Client();
     }
 
     /**

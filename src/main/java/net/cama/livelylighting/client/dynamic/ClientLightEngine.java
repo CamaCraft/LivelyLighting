@@ -7,6 +7,7 @@ import net.cama.livelylighting.dynamiclighting.engine.LightData;
 import net.cama.livelylighting.source.Falloff;
 import net.cama.livelylighting.source.LightShape;
 import net.camacraft.camafy.compat.vs.ShipRef;
+import net.cama.livelylighting.headlight.Headlights;
 import net.camacraft.camafy.compat.vs.Ships;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -412,8 +413,11 @@ public final class ClientLightEngine {
         float range = src.range() > 0f ? src.range() : src.isSpot() ? 32f : lvl;
         // the carrier's glow fades with the light
         float glow = src.glows() && src.level() > 0f ? src.glowLevel() * Math.min(1f, lvl / src.level()) : 0f;
-        out.add(new DynamicLight(key, DynamicLight.Kind.API, mover, dir, lvl, src.rgb(), src.isSpot() ? LightShape.SPOT : LightShape.POINT,
-                src.isSpot() ? src.outerDegrees() : 0f, Math.max(1f, range), falloff, glow > 0f ? src.glowEntity() : -1, glow));
+        DynamicLight light = new DynamicLight(key, DynamicLight.Kind.API, mover, dir, lvl, src.rgb(), src.isSpot() ? LightShape.SPOT : LightShape.POINT,
+                src.isSpot() ? src.outerDegrees() : 0f, Math.max(1f, range), falloff, glow > 0f ? src.glowEntity() : -1, glow);
+        // a headlight block of the world stays where it is (0.14.1); one on a ship goes past the world's blocks
+        light.fixed = Headlights.isHeadlightKey(src.key()) && !Headlights.onShipKey(src.key());
+        out.add(light);
     }
 
     /**
@@ -884,6 +888,7 @@ public final class ClientLightEngine {
                 holderGlow > 0f ? entity.getId() : -1, holderGlow, stretch == 1f ? fadeFrames : null, stretch);
         // a spot's focus, the fully lit share of its cone (0.12.4, a definition's "focus")
         if (shape == LightShape.SPOT && !headlight) held.focus = data.focus;
+        held.fixed = shape == LightShape.SPOT && ship == null && entity instanceof ItemFrame;
         out.add(held);
         if (spill > 0f) {
             // a level lost over less than a block: bright at the frame, gone a few blocks on (0.7.2: it reached as far as its level)

@@ -2,6 +2,7 @@ package net.cama.livelylighting.client;
 
 import com.google.common.collect.ImmutableList;
 import com.mojang.logging.LogUtils;
+import me.jellysquid.mods.sodium.client.gui.options.Option;
 import me.jellysquid.mods.sodium.client.gui.options.OptionGroup;
 import me.jellysquid.mods.sodium.client.gui.options.OptionImpact;
 import me.jellysquid.mods.sodium.client.gui.options.OptionImpl;
@@ -51,9 +52,26 @@ public final class EmbeddiumOptions {
 
     /** The client keys as Embeddium's storage: the live config object, saved to its file on apply. */
     private static final class Storage implements OptionStorage<LivelyConfig.Client> {
+        /** Read instead of the live config while the defaults are looked up. */
+        private LivelyConfig.Client defaults;
+
         @Override
         public LivelyConfig.Client getData() {
-            return LivelyConfig.get().client;
+            return defaults != null ? defaults : LivelyConfig.get().client;
+        }
+
+        /** An option's default, as a change the player still has to apply. */
+        private <T> void offerDefault(Option<T> option, LivelyConfig.Client from) {
+            T value;
+            defaults = from;
+            try {
+                option.reset(); // Embeddium's word for reading the storage again
+                value = option.getValue();
+            } finally {
+                defaults = null;
+            }
+            option.reset();
+            option.setValue(value);
         }
 
         @Override
@@ -177,6 +195,19 @@ public final class EmbeddiumOptions {
                         .setImpact(OptionImpact.LOW)
                         .build())
                 .build();
-        return new OptionPage(Component.literal("Lively Lighting"), ImmutableList.of(look, beams, budgets));
+        OptionGroup reset = OptionGroup.createBuilder()
+                .add(OptionImpl.createBuilder(boolean.class, storage)
+                        .setName(Component.literal("Reset to Defaults"))
+                        .setTooltip(Component.literal("Puts every setting on this page back to its default. Nothing changes until you press Apply, and Undo takes it back."))
+                        .setControl(opt -> new ButtonControl(opt, Component.literal("Reset"), () -> {
+                            LivelyConfig.Client defaults = LivelyConfig.clientDefaults();
+                            for (OptionGroup group : ImmutableList.of(look, beams, budgets)) {
+                                for (Option<?> option : group.getOptions()) storage.offerDefault(option, defaults);
+                            }
+                        }))
+                        .setBinding((c, v) -> {}, c -> false)
+                        .build())
+                .build();
+        return new OptionPage(Component.literal("Lively Lighting"), ImmutableList.of(look, beams, budgets, reset));
     }
 }

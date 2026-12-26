@@ -86,6 +86,28 @@ final class LaserFilters {
         return f;
     }
 
+    /**
+     * What is left of a beam ({red, green, blue, share}) past a block: the glass's light times the beam's, as real glass passes
+     * it, and where that leaves too little, the glass's own colour. Ultraviolet keeps its colour.
+     */
+    static void pass(float[] light, Filter f, boolean ultraviolet) {
+        if (!f.tints() || ultraviolet) {
+            light[3] *= f.keep();
+            return;
+        }
+        float pr = light[0] * f.r(), pg = light[1] * f.g(), pb = light[2] * f.b();
+        float peak = Math.max(pr, Math.max(pg, pb));
+        float k = Math.min(1f, peak / MIN_PASS), over = peak > 1.0e-4f ? 1f / peak : 0f;
+        light[0] = f.r() + (pr * over - f.r()) * k;
+        light[1] = f.g() + (pg * over - f.g()) * k;
+        light[2] = f.b() + (pb * over - f.b()) * k;
+        float top = Math.max(light[0], Math.max(light[1], light[2]));
+        if (top > 1.0e-4f) {
+            for (int i = 0; i < 3; i++) light[i] /= top;
+        }
+        light[3] *= Math.max(MIN_PASS, peak) * f.keep();
+    }
+
     static boolean none(Filter f) {
         return f == NONE;
     }
@@ -116,7 +138,7 @@ final class LaserFilters {
         bind();
         if (resolveFilter == null) return null;
         try {
-            Object filter = resolveFilter.invoke(null, wrapper.newInstance(state), null);
+            Object filter = resolveFilter.invoke(null, wrapper == null ? state : wrapper.newInstance(state), null);
             if (filter == null) return null;
             if ((Boolean) biomeWater.invoke(filter)) return NONE;
             Object t = transmittance.invoke(filter);
@@ -136,11 +158,18 @@ final class LaserFilters {
         if (!ModList.get().isLoaded("colorful_lighting")) return;
         try {
             Class<?> config = Class.forName("net.camacraft.colorfullighting.common.Config");
-            Class<?> accessor = Class.forName("net.camacraft.colorfullighting.common.accessors.BlockStateAccessor");
             Class<?> filter = Class.forName("net.camacraft.colorfullighting.common.Config$ColorFilter");
             Class<?> rgb4 = Class.forName("net.camacraft.colorfullighting.common.util.ColorRGB4");
-            Method resolve = config.getMethod("resolveFilter", accessor, net.minecraft.nbt.CompoundTag.class);
-            Constructor<?> wrap = Class.forName("net.camacraft.colorfullighting.accessors.BlockStateWrapper").getConstructor(BlockState.class);
+            Method resolve;
+            Constructor<?> wrap = null;
+            try {
+                resolve = config.getMethod("resolveFilter", BlockState.class, net.minecraft.nbt.CompoundTag.class);
+            } catch (NoSuchMethodException e) {
+                // before 2.15.0 it takes a wrapped state
+                Class<?> accessor = Class.forName("net.camacraft.colorfullighting.common.accessors.BlockStateAccessor");
+                resolve = config.getMethod("resolveFilter", accessor, net.minecraft.nbt.CompoundTag.class);
+                wrap = Class.forName("net.camacraft.colorfullighting.accessors.BlockStateWrapper").getConstructor(BlockState.class);
+            }
             transmittance = filter.getMethod("transmittance");
             absorption = filter.getMethod("absorption");
             biomeWater = filter.getMethod("biomeWater");
@@ -165,7 +194,10 @@ final class LaserFilters {
         @net.minecraftforge.eventbus.api.SubscribeEvent
         public static void onReloaders(net.minecraftforge.client.event.RegisterClientReloadListenersEvent event) {
             event.registerReloadListener((net.minecraft.server.packs.resources.ResourceManagerReloadListener) manager -> forget());
-            net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.TagsUpdatedEvent e) -> forget());
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.addListener((net.minecraftforge.event.TagsUpdatedEvent e) -> {
+                forget();
+                net.cama.livelylighting.source.LaserDefs.tagsChanged();
+            });
         }
     }
 
