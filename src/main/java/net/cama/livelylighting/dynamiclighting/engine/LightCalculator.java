@@ -8,6 +8,7 @@ import net.cama.livelylighting.dynamiclighting.RegexLightData;
 import net.cama.livelylighting.dynamiclighting.entity.RegexEntityData;
 import net.cama.livelylighting.dynamiclighting.sound.SoundData;
 import net.cama.livelylighting.source.LightShape;
+import net.minecraft.core.Holder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleType;
 import net.minecraft.core.particles.ParticleTypes;
@@ -100,7 +101,7 @@ public class LightCalculator {
 
     private record RegexNbtLightData(Pattern pattern, net.minecraft.nbt.CompoundTag required, LightData data) {}
 
-    /** Counts the reloads of the definitions (0.12.1), for whoever keeps something derived from them. */
+    /** Another number whenever the definitions or the tags changed, for whoever keeps something derived from them. */
     private static volatile int definitionsVersion;
 
     public static int definitionsVersion() {
@@ -443,7 +444,21 @@ public class LightCalculator {
         return sounds;
     }
 
-    /** The brightest light an entity carries or is: its own, its hands, armour, curios, a carried block, a framed item. */
+    /**
+     * How far above its feet a body's light sits: at its eyes, and at the middle of one over three blocks tall, whose dim glow
+     * at the top would never reach the ground (a sculk tentacle of Iron's Spells is 5.5 blocks tall and glows at 4).
+     */
+    public static double lightHeight(Entity entity) {
+        float tall = entity.getBbHeight();
+        return tall > 3.0f && !(entity instanceof net.minecraft.world.entity.player.Player) ? tall * 0.5 : entity.getEyeHeight();
+    }
+
+    /** {@link #lightHeight} in its world. */
+    public static double lightY(Entity entity) {
+        return entity.getY() + lightHeight(entity);
+    }
+
+    /** The brightest light an entity carries or is: its own, its hands, armor, curios, a carried block, a framed item. */
     public static LightData getBestLightLevel(Entity entity, Level level, LivelyConfig config) {
         LightData entityLight = getEntityLightLevel(entity, level, config);
         if (entityLight.level == 15) return entityLight; // Max possible
@@ -723,6 +738,23 @@ public class LightCalculator {
         return data.level > 0 ? data.color : -1;
     }
 
+    /** The level the {@code light_level} tags give an item, the brightest that names it; 0 for none. */
+    private static int taggedLevel(Item item) {
+        Holder<Item> holder = item.builtInRegistryHolder();
+        if (holder.is(ModTags.Items.LIGHT_LEVEL_15)) return 15;
+        if (holder.is(ModTags.Items.LIGHT_LEVEL_12)) return 12;
+        if (holder.is(ModTags.Items.LIGHT_LEVEL_9)) return 9;
+        if (holder.is(ModTags.Items.LIGHT_LEVEL_6)) return 6;
+        if (holder.is(ModTags.Items.LIGHT_LEVEL_3)) return 3;
+        return 0;
+    }
+
+    /** The tags are other ones now: what was worked out from them is asked again. */
+    public static void tagsChanged() {
+        itemCache.clear();
+        definitionsVersion++;
+    }
+
     private static LightData lookupItem(Item item, LivelyConfig config) {
         LightData data = itemCache.get(item);
         if (data != null) return data;
@@ -741,6 +773,10 @@ public class LightCalculator {
         }
         if (data == null && item.builtInRegistryHolder().is(ModTags.Items.FLASHLIGHTS)) {
             data = FLASHLIGHT_LIGHT_DATA;
+        }
+        if (data == null) {
+            int tagged = taggedLevel(item);
+            if (tagged > 0) data = plain(tagged);
         }
         if (data == null) data = fallbackItems.get(item);
         if (data == null && config.auto_detect_block_light && item instanceof BlockItem blockItem && !config.auto_detect_blacklist.contains(id)) {

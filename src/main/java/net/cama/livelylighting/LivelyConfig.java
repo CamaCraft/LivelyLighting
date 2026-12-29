@@ -131,7 +131,7 @@ public class LivelyConfig {
     // seconds with the ship's lamp scan); the rest give the world no light (the ship's own blocks
     // are lit by its lamps as ever). Every projected lamp is a light block that moves with the
     // ship, a block change on the server and a light update on every client each time it crosses a
-    // cell, so a ship carrying very many lamps cost clients their frames (2026-10-17). 0 = no cap.
+    // cell, so a ship carrying very many lamps costs clients their frames. 0 = no cap.
     public int max_lamps_per_ship = 32;
     // A lamp on a ship drawn at another size (Valkyrien Skies' scale) reaches as far as the ship is scaled (0.6.8): a
     // glowstone on a ship at twice its size lights 30 blocks round it, at half its size 7.5. The client module keeps the
@@ -151,15 +151,14 @@ public class LivelyConfig {
     public boolean ship_fire_lights = true;
     // The mod's lights inside a ship go with whatever copies the ship: a VMod schematic pasted or a
     // world area assembled into a ship takes them along, as light blocks the mod has no record of,
-    // which then shine in the copy for good (the owner's ships "stuck full bright" in an old world,
-    // 2026-10-05). On: the first time in a session a ship comes near a player, the light blocks in
-    // and round it that the mod has no record of and no player placed by hand are taken out (the
-    // mod puts back at once whatever light it wants there). Needs vs_support.
+    // which then shine in the copy for good. On: the first time in a session a ship comes near a
+    // player, the light blocks in and round it that the mod has no record of and no player placed by
+    // hand are taken out (the mod puts back at once whatever light it wants there). Needs vs_support.
     public boolean clean_copied_ship_lights = true;
     // Clients are told what each of the mod's lights stands for (the holder and what it holds, a
-    // lamp, a burning ship), so Colorful Lighting gives the light its source's colour wherever it is:
+    // lamp, a burning ship), so Colorful Lighting gives the light its source's color wherever it is:
     // a fast holder's trail, a light fading out after it was put away, several lamps merged into one
-    // light, the dim edge of a lamp's light on a ship (all white before, 2026-10-12). Needs the mod
+    // light, the dim edge of a lamp's light on a ship (all white otherwise). Needs the mod
     // on the client too; clients without it keep Colorful Lighting's own guess.
     public boolean light_source_colors = true;
     /** With Curios: an item with a light level worn in a curio slot (a torch or lantern on a belt) lights its wearer. */
@@ -333,6 +332,23 @@ public class LivelyConfig {
         // Camafy's LightSource.rainbow; a stoneling, a kart with star power) change colour smoothly, once round in some
         // seconds. Off: they are drawn in plain light of their level, with no colour of their own and nothing changing.
         public boolean rainbow_lights = true;
+        // Bloom: what gives light spreads a soft glow over the picture round it (/livelylighting bloom on|off). Works with any
+        // resource pack. A PBR pack makes it more exact. Off under a shader pack, which has a bloom of its own.
+        public boolean bloom = false;
+        // How strong the glow is, 0 to 3.
+        public double bloom_strength = 1.0;
+        // How bright a pixel of a light source has to be to glow, 0 to 1.
+        public double bloom_threshold = 0.3;
+        // Evens the glow out over a few frames. Without it the glow flickers a little while you move.
+        public boolean bloom_smoothing = true;
+        // How much of the glow daylight takes away, 0 to 1.
+        public double bloom_daylight_fade = 0.75;
+        // Bloom on what shines without being a lamp: glowing eyes, blazes, fire, particles, beams and lasers.
+        public boolean bloom_entities = true;
+        // Bloom on blocks that show a picture larger than themselves (block ids, or a mod's name for all of its blocks), and
+        // how strong it is compared to a lamp's.
+        public java.util.List<String> bloom_screen_blocks = new java.util.ArrayList<>(java.util.List.of("waterframes"));
+        public double bloom_screen_strength = 0.15;
     }
 
     public static class Experimental {

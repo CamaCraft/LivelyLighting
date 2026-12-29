@@ -2,6 +2,7 @@ package net.cama.livelylighting.client.dynamic;
 
 import com.mojang.logging.LogUtils;
 import net.cama.livelylighting.LivelyConfig;
+import net.cama.livelylighting.client.bloom.BloomEvents;
 import net.cama.livelylighting.network.LightSourceNet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -91,6 +92,7 @@ public final class ClientLights {
         });
         // a page of the client keys in Embeddium's video settings (0.6.0)
         if (ModList.get().isLoaded("embeddium")) net.cama.livelylighting.client.EmbeddiumOptions.register();
+        BloomEvents.init();
         MinecraftForge.EVENT_BUS.addListener(SpotBeams::render);
         // a laser's beam and the spot where it lands (0.12.0)
         MinecraftForge.EVENT_BUS.addListener(Laser::render);

@@ -334,7 +334,7 @@ public class LightManager {
 
     private static final java.util.concurrent.atomic.AtomicLong COPIED_LIGHTS_REMOVED = new java.util.concurrent.atomic.AtomicLong();
 
-    /** Light blocks {@link #checkShipLights} took out of ships since the server started (the harness and gametests). */
+    /** Light blocks {@link #checkShipLights} took out of ships since the server started (for tests). */
     public static long copiedShipLightsRemoved() {
         return COPIED_LIGHTS_REMOVED.get();
     }
@@ -344,8 +344,8 @@ public class LightManager {
      * its shipyard round its blocks (by {@link #SHIP_PURGE_MARGIN}) that the mod has no record of and that no player
      * placed by hand are taken out. Those are copies of the mod's own lights: a VMod schematic of a ship takes the
      * light blocks the mod projected into it along, and so does Valkyrien Skies assembling a world area the mod's
-     * lights stood in; the copies have no record, so nothing ever took them out and they shone in the copy for good
-     * (the owner's old world, 2026-10-05: 78 ships "stuck full bright" at night, the light travelling with them). A ship
+     * lights stood in; the copies have no record, so nothing else takes them out and they would shine in the copy for good,
+     * the light travelling with the ship. A ship
      * counts as checked only once every chunk of that box was loaded when it was looked at. Returns the blocks removed.
      */
     static int checkShipLights(ServerLevel level, ShipRef ship, LightGameState state) {
@@ -423,10 +423,8 @@ public class LightManager {
      * Every five seconds: a light block the mod recorded as placed that the engine no longer tracks (no source
      * wants it, nothing is fading it) and whose chunk is loaded now is an orphan, and goes. The chunk-load sweep
      * above only looks when a chunk loads, and only once: a record whose chunk wasn't ready at that moment, or a
-     * light left by an earlier session in a chunk that never unloaded since, stayed for good. The owner's one-block
-     * ships held such lights (levels 13 and 14 in the save of 2026-10-10; "kept 22 record(s) of blocks in unloaded
-     * chunks" at every server stop) and shone in the dark. Only recorded lights, as everywhere else: a light block
-     * placed by hand is never touched.
+     * light left by an earlier session in a chunk that never unloaded since, would stay for good. Only recorded
+     * lights, as everywhere else: a light block placed by hand is never touched.
      */
     private static void auditRecords(ServerLevel level) {
         if (level.getGameTime() % RECORD_AUDIT_INTERVAL != 37) return;
@@ -450,7 +448,7 @@ public class LightManager {
 
     private static final java.util.concurrent.atomic.AtomicLong ORPHANS_REMOVED = new java.util.concurrent.atomic.AtomicLong();
 
-    /** Light blocks the record audit took out since the server started (the harness and gametests). */
+    /** Light blocks the record audit took out since the server started (for tests). */
     public static long orphansRemoved() {
         return ORPHANS_REMOVED.get();
     }

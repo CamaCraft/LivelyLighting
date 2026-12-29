@@ -23,7 +23,7 @@ import java.util.Map;
  * The light engine never writes into a chunk whose heightmaps are gone. Valkyrien Skies 2.4.11 leaves
  * a ship's old shipyard chunks like that when the ship changes dimension (its {@code clearChunk}
  * empties the heightmap map and never primes it again), and every {@code setBlock} there throws
- * inside {@code LevelChunk.setBlockState}: that crashed the owner's server twice on 2026-10-01. These
+ * inside {@code LevelChunk.setBlockState}, which crashes the server. These
  * tests empty a loaded chunk's heightmaps the same way, for one call, and put them back at once.
  */
 @GameTestHolder(LivelyLighting.MODID)
@@ -86,7 +86,7 @@ public class ChunkGuardTests {
 
     /**
      * A light the plan wants gone but that can't be taken out right now stays tracked at its level, so the next run
-     * takes it out (2026-10-10: dropped from tracking, it was an orphan that shone on in the owner's one-block ships).
+     * takes it out. Dropped from tracking, it would be an orphan that shines on.
      */
     @GameTest(template = PLATFORM, timeoutTicks = 40)
     public static void aLightWhoseRemovalFailedStaysTracked(GameTestHelper helper) {

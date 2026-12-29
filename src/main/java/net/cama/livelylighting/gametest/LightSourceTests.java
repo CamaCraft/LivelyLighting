@@ -30,8 +30,7 @@ import java.util.UUID;
 /**
  * What each light block stands for (LightSources, light_source_colors): a held light names its holder, the slot and
  * what is in it; a light fading out after its source was put away keeps the sources it was lit with; a light merged from
- * two holders names both. Clients take the colour from these (the owner, 2026-10-12: fast trails, a light put away and
- * merged ship lamps came out white). On the same 24x16x24 stone platform as LightTests.
+ * two holders names both. Clients take the colour from these. On the same 24x16x24 stone platform as LightTests.
  */
 @GameTestHolder(LivelyLighting.MODID)
 @PrefixGameTestTemplate(false)

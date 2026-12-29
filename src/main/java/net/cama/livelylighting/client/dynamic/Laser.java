@@ -8,6 +8,7 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.cama.livelylighting.LivelyConfig;
+import net.cama.livelylighting.client.bloom.Shine;
 import net.cama.livelylighting.dynamiclighting.engine.LightData;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.world.entity.Entity;
@@ -314,8 +315,8 @@ public final class Laser {
     /**
      * The last block ray of each held beam (0.12.4): the same ray is answered from it while the beam starts at the same place
      * and points the same way, for up to {@link #CLIP_TICKS} ticks (a block placed in a still beam's way shows that much later).
-     * A beam's light, Colorful Lighting's tick and its frames each asked for it: a spark profile of a player holding a laser had
-     * the game's ray (Valkyrien Skies' ship-aware clip) at 1.9 % of the render thread, three or four rays a tick for one beam.
+     * A beam's light, Colorful Lighting's tick and its frames each ask for it, three or four rays a tick for one beam, and with
+     * Valkyrien Skies each of them looks through the ships as well.
      * {@code -Dlivelylighting.laserClipCache=false} rays every time, as before. The render thread only.
      */
     private static final class Clip {
@@ -878,7 +879,7 @@ public final class Laser {
 
         void finish() {
             if (buf == null) return;
-            BufferUploader.drawWithShader(buf.end());
+            Shine.laser(weight, () -> BufferUploader.drawWithShader(buf.end()));
             RenderSystem.depthMask(true);
             RenderSystem.enableCull();
             RenderSystem.defaultBlendFunc();

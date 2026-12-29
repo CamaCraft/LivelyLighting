@@ -1,5 +1,6 @@
 package net.cama.livelylighting.mixin.client;
 
+import net.cama.livelylighting.client.bloom.BloomEvents;
 import net.cama.livelylighting.client.dynamic.ClientLights;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -26,6 +27,7 @@ public abstract class ClientLevelShipLampsMixin {
 
     @Inject(method = "setBlocksDirty", at = @At("HEAD"))
     private void livelylighting$lampChanged(BlockPos pos, BlockState oldState, BlockState newState, CallbackInfo ci) {
+        BloomEvents.blockChanged(pos, oldState, newState);
         // nearly every change ends here: neither state gives light
         if (oldState.getLightEmission() == 0 && newState.getLightEmission() == 0) return;
         ClientLights.lampChanged((ClientLevel) (Object) this, pos, oldState, newState);

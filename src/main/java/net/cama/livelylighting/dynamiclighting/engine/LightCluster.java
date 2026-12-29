@@ -22,8 +22,8 @@ public class LightCluster {
     // Members that are a ship's own lamps projected into the world. A cluster of nothing else
     // never grows (LightPropagator.calculateLightField): growth is for lights spread over a span
     // (several holders' torches); a ship's lamps already light the ship, and a merged cluster of
-    // them grown by their span put up to a hundred light blocks round its centroid, all moving
-    // with the ship (2026-10-17).
+    // them grown by their span would put up to a hundred light blocks round its centroid, all
+    // moving with the ship.
     public int lampMembers;
 
     /** Counts the member just added as a ship's lamp. */

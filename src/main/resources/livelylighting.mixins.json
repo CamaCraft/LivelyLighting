@@ -19,7 +19,21 @@
     "client.ClientLevelShipLampsMixin",
     "client.ClientPacketListenerShipChunksMixin",
     "client.ItemInHandRendererLaserMixin",
-    "client.PointBlankGunBonesMixin"
+    "client.PointBlankGunBonesMixin",
+    "client.bloom.AsyncParticlesBloomMixin",
+    "client.bloom.BlockEntityRenderDispatcherBloomMixin",
+    "client.bloom.BlockRenderDispatcherBloomMixin",
+    "client.bloom.BufferUploaderBloomMixin",
+    "client.bloom.DisplayRendererBloomMixin",
+    "client.bloom.EntityRenderDispatcherBloomMixin",
+    "client.bloom.EntityRendererAccessor",
+    "client.bloom.GameRendererBloomMixin",
+    "client.bloom.ItemFrameRendererBloomMixin",
+    "client.bloom.ItemRendererBloomMixin",
+    "client.bloom.LevelRendererBloomMixin",
+    "client.bloom.LightTextureAccessor",
+    "client.bloom.RenderSystemBloomMixin",
+    "client.bloom.SpriteContentsAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

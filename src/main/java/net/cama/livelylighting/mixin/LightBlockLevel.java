@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
-@Mixin(Level.class)
+@Mixin(value = Level.class, priority = 900)
 public abstract class LightBlockLevel {
 
     @Redirect(
@@ -17,8 +17,7 @@ public abstract class LightBlockLevel {
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/world/level/Level;markAndNotifyBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/chunk/LevelChunk;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/state/BlockState;II)V"
-            )
-    )
+            ), require = 0)
     private void livelylighting$redirectMarkAndNotify(Level instance, BlockPos pos, LevelChunk chunk, BlockState oldState, BlockState newState, int flags, int recursionLeft) {
         if (oldState.is(Blocks.LIGHT) && newState.isAir()) {
             flags |= 16; // Prevent neighbor reactions (Flag 16)

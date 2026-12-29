@@ -1,11 +1,13 @@
 modLoader="javafml"
 loaderVersion="${loader_version_range}"
 license="${mod_license}"
+issueTrackerURL="https://github.com/CamaCraft/LivelyLighting/issues"
 
 [[mods]]
 modId="${mod_id}"
 version="${mod_version}"
 displayName="${mod_name}"
+displayURL="https://github.com/CamaCraft/LivelyLighting"
 authors="${mod_authors}"
 displayTest="IGNORE_SERVER_VERSION"
 description='''${mod_description}'''
@@ -26,9 +28,8 @@ logoFile="assets/livelylighting/logo.png"
     side="BOTH"
 
 # Camafy, the shared CamaCraft library: required. Lively Lighting reaches Valkyrien
-# Skies only through it. Required on both sides: clients don't need Lively Lighting,
-# but one that has it runs its light engine in singleplayer, and Forge never checks a
-# SERVER-side dependency on a client (singleplayer without Camafy loaded, then failed).
+# Skies only through it. Required on both sides: Forge never checks a SERVER-side
+# dependency on a client, and singleplayer without Camafy loaded and then failed.
 [[dependencies.${mod_id}]]
     modId="camafy"
     mandatory=true

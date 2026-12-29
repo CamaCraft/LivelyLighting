@@ -44,8 +44,8 @@ final class ColorfulBridge {
      */
     private static int fineColor;
     /**
-     * Whether rainbows are given their colour at eight bits ({@link #fineColor}); {@code -Dlivelylighting.rainbowFineColor=false}
-     * gives the four bits Colorful Lighting keeps colours in. Not final: the harness compares the two.
+     * Whether rainbows are given their color at eight bits ({@link #fineColor}); {@code -Dlivelylighting.rainbowFineColor=false}
+     * gives the four bits Colorful Lighting keeps colors in. Not final, so tests can compare the two.
      */
     static boolean rainbowFineColor = !"false".equalsIgnoreCase(System.getProperty("livelylighting.rainbowFineColor", "true"));
     /**

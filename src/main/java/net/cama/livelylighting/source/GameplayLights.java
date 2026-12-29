@@ -352,7 +352,7 @@ public final class GameplayLights {
                     }
                     if (!near) continue;
                     LightData data = LightCalculator.getBestLightLevel(entity, level, config);
-                    if (data.level > 0) entities.add(source(entity, at.add(0, entity.getEyeHeight(), 0), data, occlusion));
+                    if (data.level > 0) entities.add(source(entity, at.add(0, LightCalculator.lightHeight(entity), 0), data, occlusion));
                 }
             }
             if (cap > 0) keepNearest(entities, 0, cap, players);

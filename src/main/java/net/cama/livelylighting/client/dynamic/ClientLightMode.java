@@ -13,7 +13,7 @@ import java.util.UUID;
 /**
  * What this client knows of the server's lighting mode: the {@code Mode} message, or nothing (an older server, or no
  * Lively Lighting there: the server's blocks light, the client draws nothing). {@code -Dlivelylighting.clientRenderer}
- * and {@code -Dlivelylighting.clientMode=client} override the config and the server for a run (the harness A/Bs; the
+ * and {@code -Dlivelylighting.clientMode=client} override the config and the server for a run (for comparisons; the
  * second makes a client draw even where the server places blocks).
  */
 public final class ClientLightMode {

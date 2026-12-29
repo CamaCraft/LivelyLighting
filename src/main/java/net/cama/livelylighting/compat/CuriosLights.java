@@ -22,10 +22,10 @@ import java.util.Optional;
  * light ({@code LightCalculator}, the cluster path's {@code curios} source), and clients colour that light from the
  * first curio Colorful Lighting knows a colour for ({@code LightSourceColors}). Nothing without Curios.
  *
- * <p>0.12.2: both sides ask this for every living entity every tick, and it went through Curios' capability (the entity's
- * whole capability dispatcher) with six reflective calls each time, 0.4% of a client frame in a busy area (a profile of
- * 2026-11-30). An entity whose type has no curio slots (Curios' own test before it hands out its inventory) is answered at
- * once, and Curios is called through method handles.
+ * <p>Both sides ask this for every living entity every tick. Going through Curios' capability (the entity's whole
+ * capability dispatcher) with six reflective calls each time is measurable in a busy area (about 0.4% of a client
+ * frame), so an entity whose type has no curio slots (Curios' own test before it hands out its inventory) is answered
+ * at once, and Curios is called through method handles.
  */
 public final class CuriosLights {
     private static final org.slf4j.Logger LOGGER = LogUtils.getLogger();

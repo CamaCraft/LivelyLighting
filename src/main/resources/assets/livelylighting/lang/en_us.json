@@ -1,7 +1,11 @@
 {
+  "commands.livelylighting.bloom.on": "Bloom is on",
+  "commands.livelylighting.bloom.on_shader_pack": "Bloom is on, but stands aside for the shader pack",
+  "commands.livelylighting.bloom.failed": "Bloom is on, but doesn't work here. The log says why.",
+  "commands.livelylighting.bloom.off": "Bloom is off",
   "block.livelylighting.headlight": "Spotlight",
   "block.livelylighting.headlight.tooltip.beam": "Beam: %s",
-  "block.livelylighting.headlight.tooltip.colour": "Colour: %s",
+  "block.livelylighting.headlight.tooltip.colour": "Color: %s",
   "block.livelylighting.headlight.tooltip.aim": "Tilted %s°, turned %s°",
   "block.livelylighting.headlight.mode.signal": "Off without a redstone signal; as bright as the signal",
   "block.livelylighting.headlight.mode.full": "Off without a redstone signal; full brightness at any signal",
@@ -25,10 +29,10 @@
   "screen.livelylighting.headlight.mode.signal": "Signal",
   "screen.livelylighting.headlight.mode.full": "Any signal",
   "screen.livelylighting.headlight.mode.always": "Always",
-  "screen.livelylighting.headlight.colour": "Colour",
+  "screen.livelylighting.headlight.colour": "Color",
   "screen.livelylighting.headlight.clear": "Clear",
   "screen.livelylighting.headlight.clear.tip": "Back to warm white",
   "screen.livelylighting.headlight.on": "On · %s",
   "screen.livelylighting.headlight.off": "Off",
-  "screen.livelylighting.headlight.hint": "Right-click it with a dye to colour it (dyes mix; black makes a blacklight). A water bottle washes the colour out."
+  "screen.livelylighting.headlight.hint": "Right-click it with a dye to color it (dyes mix; black makes a blacklight). A water bottle washes the color out."
 }

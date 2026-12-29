@@ -38,15 +38,15 @@ import java.util.List;
 /**
  * The client half of light_source_colors: the server says what each of the mod's light blocks round the player stands
  * for (LightSources), this works out the colour Colorful Lighting gives that source and answers Colorful Lighting's block
- * light colour API with it, so the light keeps its source's colour (the owner, 2026-10-12: a fast holder's trail, a light
+ * light colour API with it, so the light keeps its source's colour (without it a fast holder's trail, a light
  * fading after it was put away, two ships' lamps merged into one light and the dim edge of a world lamp's light on a ship
- * all came out white). An entity's light takes the colour of what is in the slot it comes from, once this client's copy
+ * all come out white). An entity's light takes the colour of what is in the slot it comes from, once this client's copy
  * of the entity holds what the server's did (a few ticks' grace for its equipment to arrive); a lamp's, the colour its
  * light leaves it with (Colorful Lighting's light stored round it, a filter beside it included); a merged light, every
  * source's per channel, as light adds up. A light keeps its colour while it fades. A light the server said nothing about
  * gets -1 here, and Colorful Lighting's own guess. Registered by reflection: no compile-time dependency on Colorful
  * Lighting, nothing happens without it or without the colour helpers of its version (logged once).
- * {@code -Dlivelylighting.noLightSourceColors=true} (read every tick) answers nothing, for an A/B.
+ * {@code -Dlivelylighting.noLightSourceColors=true} (read every tick) answers nothing, for comparison.
  */
 @Mod.EventBusSubscriber(modid = LivelyLighting.MODID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.MOD)
 public final class LightSourceColors {
@@ -80,7 +80,7 @@ public final class LightSourceColors {
 
     private LightSourceColors() {}
 
-    /** {lights known, lights with a colour, lights waiting for a source, Colorful Lighting questions answered} (the harness). */
+    /** {lights known, lights with a color, lights waiting for a source, Colorful Lighting questions answered} (for tests). */
     public static long[] stats() {
         int coloured = 0, waiting = 0;
         for (Light light : LIGHTS.values()) {
@@ -226,8 +226,8 @@ public final class LightSourceColors {
      * Works out a light's colour from its sources: the light each source gives (its colour at its own level, as
      * Colorful Lighting spreads light per channel), the brightest of each channel, brought back to full intensity for
      * the brightest source (the light block's level scales it again), so a burning mob's fire (15) colours its light
-     * and the plain white of the enchanted sword it holds (6) only warms it (every source counted at full strength,
-     * white won every channel, 2026-10-17); {@code pending} while a source can't be told yet. True when the colour
+     * and the plain white of the enchanted sword it holds (6) only warms it (with every source counted at full strength,
+     * white wins every channel); {@code pending} while a source can't be told yet. True when the colour
      * changed.
      */
     private static boolean resolve(ClientLevel level, Light light) {

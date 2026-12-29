@@ -3,19 +3,27 @@ package net.cama.livelylighting.gametest;
 import com.google.gson.JsonObject;
 import net.cama.livelylighting.LivelyConfig;
 import net.cama.livelylighting.LivelyLighting;
+import net.cama.livelylighting.data.ModTags;
 import net.cama.livelylighting.dynamiclighting.engine.LightCalculator;
 import net.cama.livelylighting.source.PlacedLight;
 import net.cama.livelylighting.source.LaserDefs;
 import net.cama.livelylighting.source.UvDefs;
+import net.minecraft.core.Holder;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraftforge.gametest.GameTestHolder;
 import net.minecraftforge.gametest.PrefixGameTestTemplate;
+
+import java.lang.reflect.Method;
+import java.util.Collection;
+import java.util.List;
 
 /**
  * What a block's item gives in the hand (0.10.0, {@link PlacedLight}: the light of the block set down without power, not
@@ -67,6 +75,31 @@ public class HeldLightTests {
             if (torch != 7) helper.fail("a redstone torch in the hand has a level of " + torch);
         } finally {
             config.auto_detect_block_light = auto;
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = PLATFORM, batch = "heldLight")
+    @SuppressWarnings("unchecked")
+    public static void anItemTaggedWithALevelGivesIt(GameTestHelper helper) throws ReflectiveOperationException {
+        Holder.Reference<Item> stick = Items.STICK.builtInRegistryHolder();
+        List<TagKey<Item>> own = stick.tags().toList();
+        Method bind = Holder.Reference.class.getDeclaredMethod("bindTags", Collection.class);
+        bind.setAccessible(true);
+        LivelyConfig config = LivelyConfig.get();
+        ItemStack stack = new ItemStack(Items.STICK);
+        try {
+            LightCalculator.reloadConfig();
+            int plain = LightCalculator.definitionOf(stack, config).level;
+            bind.invoke(stick, List.of(ModTags.Items.LIGHT_LEVEL_9, ModTags.Items.LIGHT_LEVEL_3));
+            int unasked = LightCalculator.definitionOf(stack, config).level;
+            LightCalculator.tagsChanged();
+            int tagged = LightCalculator.definitionOf(stack, config).level;
+            if (plain != 0 || unasked != 0) helper.fail("a stick gives light without a tag: " + plain + ", " + unasked);
+            if (tagged != 9) helper.fail("a stick tagged with the levels 9 and 3 gives " + tagged);
+        } finally {
+            bind.invoke(stick, own);
+            LightCalculator.tagsChanged();
         }
         helper.succeed();
     }

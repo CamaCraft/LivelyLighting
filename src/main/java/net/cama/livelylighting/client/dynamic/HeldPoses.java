@@ -38,12 +38,12 @@ import java.util.WeakHashMap;
 /**
  * Where a held laser's beam starts (0.12.2): at the lens of the item as the game drew it, in the hand of whoever holds it. The
  * beam started at a fixed place ahead of, beside and below the eyes, which isn't where the item is drawn: in first person the hand
- * is drawn at a field of view of its own (70 degrees, the world at the player's, 90 in the pack), and it swings, sways and nods;
+ * is drawn at a field of view of its own (70 degrees, the world at the player's), and it swings, sways and nods;
  * in third person the arm swings with the walk and points where an armor stand's pose has it.
  *
  * <p>Each held item of a body carrying a laser is caught as {@code ItemInHandRenderer.renderItem} draws it (one map lookup for
- * any other item): the model's transform for that hand, and the middle of the model's front (its least z, where the pack's laser
- * pointer and flashlight have their lens; -z is the way they point). In third person that is a place in the world, taken in the
+ * any other item): the model's transform for that hand, and the middle of the model's front (its least z, where the laser
+ * pointer and flashlight models have their lens; -z is the way they point). In third person that is a place in the world, taken in the
  * frame it is drawn, so it carries every turn applied to the body (the arm's swing and pose, Better Combat, Physgun Unbound's turn,
  * a gravity frame, a ship's transform). In first person the hand is drawn after the world, in its own projection, so its place on
  * the screen is kept (the last frame's: it hardly moves from one frame to the next) and the beam starts at the point of the world

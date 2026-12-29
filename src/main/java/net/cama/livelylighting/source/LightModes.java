@@ -16,7 +16,7 @@ import java.util.List;
 
 /**
  * The server's side of {@link LightMode}: which players the block engine lights for, and telling each client the mode.
- * {@code -Dlivelylighting.mode=server_blocks|client|hybrid} overrides the config for a run (the harness A/Bs).
+ * {@code -Dlivelylighting.mode=server_blocks|client|hybrid} overrides the config for a run (for comparisons).
  */
 public final class LightModes {
     private static final Logger LOGGER = LogUtils.getLogger();

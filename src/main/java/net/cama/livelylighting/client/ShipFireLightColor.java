@@ -32,10 +32,10 @@ import java.util.List;
  * red. On a client with Colorful Lighting, this answers Colorful Lighting's block light colour API for a light block in
  * or beside a ship this client draws burning (Camafy's {@code ShipFireRender}) with the colour Colorful Lighting gives a
  * burning entity (its {@code minecraft:fire} colour), and -1 for every other block, so every other light keeps its
- * colour. Colorful Lighting asks the API before its own lookup for a dynamic light block since 2026-10-04 (before that
- * the lookup answered first and this changed nothing). Registered by
+ * colour. This needs a Colorful Lighting that asks the API before its own lookup for a dynamic light block (where the
+ * lookup answers first, this changes nothing). Registered by
  * reflection: no compile-time dependency, and nothing happens without Colorful Lighting or Camafy.
- * {@code -Dlivelylighting.noShipFireColor=true} (read every few ticks) answers nothing, for an A/B.
+ * {@code -Dlivelylighting.noShipFireColor=true} (read every few ticks) answers nothing, for comparison.
  */
 @Mod.EventBusSubscriber(modid = LivelyLighting.MODID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.MOD)
 public final class ShipFireLightColor {
@@ -57,7 +57,7 @@ public final class ShipFireLightColor {
     private static final java.util.concurrent.atomic.LongAdder ASKED = new java.util.concurrent.atomic.LongAdder();
     private static final java.util.concurrent.atomic.LongAdder ANSWERED = new java.util.concurrent.atomic.LongAdder();
 
-    /** {light blocks Colorful Lighting asked about, answered with fire's colour, burning ship boxes now} (the harness). */
+    /** {light blocks Colorful Lighting asked about, answered with fire's color, burning ship boxes now} (for tests). */
     public static long[] stats() {
         return new long[]{ASKED.sum(), ANSWERED.sum(), boxes.length / 6};
     }

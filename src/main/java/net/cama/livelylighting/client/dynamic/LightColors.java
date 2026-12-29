@@ -1,10 +1,14 @@
 package net.cama.livelylighting.client.dynamic;
 
 import com.mojang.logging.LogUtils;
+import net.cama.livelylighting.source.BlockLightDefs;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraftforge.fml.ModList;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 
 import java.lang.invoke.MethodHandle;
@@ -17,9 +21,11 @@ import java.lang.invoke.MethodType;
  * ground orange as the placed block does, and a ship's sea lantern lights the water its own blue. Reached by reflection, as
  * the rest of the Colorful Lighting integration is; -1 (white) without it or when it has no colour for the thing.
  */
-final class LightColors {
+public final class LightColors {
     private static final Logger LOGGER = LogUtils.getLogger();
     private static MethodHandle item, entity, block, lamp, blockLevel, blockAbsorb;
+    /** Of Colorful Lighting's API, from 2.16.0 on. */
+    private static MethodHandle placedBlock, blockVaries, version;
     private static boolean tried;
 
     private LightColors() {}
@@ -52,10 +58,20 @@ final class LightColors {
         } catch (ReflectiveOperationException | LinkageError e) {
             LOGGER.info("[LivelyLighting] this Colorful Lighting gives dynamic lights no colours ({}); they are white", e.toString());
         }
+        try {
+            MethodHandles.Lookup lookup = MethodHandles.publicLookup();
+            Class<?> api = Class.forName("net.camacraft.colorfullighting.api.ColorfulLightingApi");
+            MethodHandle placed = lookup.findStatic(api, "blockLightColor", MethodType.methodType(int.class, Level.class, BlockPos.class, BlockState.class));
+            blockVaries = lookup.findStatic(api, "blockLightColorVaries", MethodType.methodType(boolean.class, BlockState.class));
+            version = lookup.findStatic(api, "lightColorsVersion", MethodType.methodType(int.class));
+            placedBlock = placed;
+        } catch (ReflectiveOperationException | LinkageError e) {
+            // an older one: a block has one color everywhere
+        }
     }
 
     /** A held, worn or dropped stack's light colour, or -1. */
-    static int ofItem(ItemStack stack) {
+    public static int ofItem(ItemStack stack) {
         bind();
         if (item == null || stack == null || stack.isEmpty()) return -1;
         try {
@@ -94,7 +110,7 @@ final class LightColors {
      * The level a block gives light at (0.9.0): Colorful Lighting's for it where it says one (2.13.0; its
      * {@code light/emitters.json} gives an end gateway none), else the block's own.
      */
-    static int levelOf(BlockState state) {
+    public static int levelOf(BlockState state) {
         bind();
         if (blockLevel == null || state == null) return state == null ? 0 : state.getLightEmission();
         try {
@@ -113,6 +129,44 @@ final class LightColors {
         if (blockAbsorb == null || state == null) return 0;
         try {
             return (int) blockAbsorb.invoke(state);
+        } catch (Throwable t) {
+            return 0;
+        }
+    }
+
+    /**
+     * The color of the light a block gives at a place, or of its kind without a level; -1 when nobody knows it. This mod's own
+     * definition of the block comes first. Any thread.
+     */
+    public static int ofBlock(@Nullable Level level, BlockPos pos, BlockState state) {
+        bind();
+        BlockLightDefs.BlockLightData def = BlockLightDefs.get(state.getBlock());
+        if (def != null && def.color() >= 0) return def.color();
+        if (placedBlock == null) return ofBlock(state);
+        try {
+            return (int) placedBlock.invokeExact(level, pos, state);
+        } catch (Throwable t) {
+            return -1;
+        }
+    }
+
+    /** Whether a block's light has another color from place to place. Any thread. */
+    public static boolean varies(BlockState state) {
+        bind();
+        if (blockVaries == null) return false;
+        try {
+            return (boolean) blockVaries.invokeExact(state);
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** Another number whenever the colors may have changed. */
+    public static int version() {
+        bind();
+        if (version == null) return 0;
+        try {
+            return (int) version.invokeExact();
         } catch (Throwable t) {
             return 0;
         }

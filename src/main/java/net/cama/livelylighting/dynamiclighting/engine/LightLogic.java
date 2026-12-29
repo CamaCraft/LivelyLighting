@@ -65,9 +65,9 @@ public class LightLogic {
 
     /**
      * A source lit again within this many ticks of going out is the same light flickering, not a new ignition: no
-     * ignition sound or particles again. A creative player on a burning ship was set alight every few ticks by the
-     * ship's fire and put out by vanilla between (an invulnerable player's fire lasts one tick), and the mod's flame
-     * sound and particles played every half second (the owner, 2026-10-12).
+     * ignition sound or particles again. A creative player on a burning ship is set alight every few ticks by the
+     * ship's fire and put out by vanilla between (an invulnerable player's fire lasts one tick), which would play the
+     * mod's flame sound and particles every half second.
      */
     private static final int IGNITION_REARM_TICKS = 20;
 
@@ -105,11 +105,11 @@ public class LightLogic {
             state -> state.getLightEmission() > 0;
 
     /**
-     * Counters for tests and the pack harness: {runs with a small ship wanting a change, small ships that wanted one,
+     * Counters for tests: {runs with a small ship wanting a change, small ships that wanted one,
      * ships brought up to date on a turn, ships held waiting}.
      */
     private static final long[] SHIP_BUDGET_STATS = new long[4];
-    /** {ships whose lamps were capped at a scan, lamps left out} (the harness). */
+    /** {ships whose lamps were capped at a scan, lamps left out} (for tests). */
     private static final long[] SHIP_LAMP_CAP_STATS = new long[2];
 
     public static long[] shipLampCapStats() {
@@ -1081,7 +1081,7 @@ public class LightLogic {
             if (useVs) {
                 ShipRef managingShip = Ships.managing(level, entity.blockPosition());
                 if (managingShip != null) {
-                    Vec3 worldEye = managingShip.toWorld(new Vec3(entity.getX(), entity.getEyeY(), entity.getZ()));
+                    Vec3 worldEye = managingShip.toWorld(new Vec3(entity.getX(), LightCalculator.lightY(entity), entity.getZ()));
                     if (worldEye != null) {
                         addWorldProjection(level, worldEye, lightLevel, entity instanceof Player, worldUltraClusters, source);
                     }
@@ -1105,7 +1105,7 @@ public class LightLogic {
                 }
             } else {
                 double lightX = entity.getX();
-                double lightY = entity.getEyeY();
+                double lightY = LightCalculator.lightY(entity);
                 double lightZ = entity.getZ();
 
                 BlockPos eyePos = BlockPos.containing(lightX, lightY, lightZ);
@@ -1153,18 +1153,18 @@ public class LightLogic {
                 double spacingSq = config.experimental.light_source_spacing * config.experimental.light_source_spacing;
 
                 if (lastPos != null && LightPropagator.isValidLightSpot(level, lastPos)) {
-                    double distSq = lastPos.distToCenterSqr(entity.getX(), entity.getEyeY(), entity.getZ());
+                    double distSq = lastPos.distToCenterSqr(entity.getX(), LightCalculator.lightY(entity), entity.getZ());
                     if (distSq < spacingSq // Within spacing distance
                             && LightPropagator.hasLightPath(level,
                                     new Vec3(lastPos.getX() + 0.5, lastPos.getY() + 0.5, lastPos.getZ() + 0.5),
-                                    new Vec3(entity.getX(), entity.getEyeY(), entity.getZ()))) {
+                                    new Vec3(entity.getX(), LightCalculator.lightY(entity), entity.getZ()))) {
                         bestPos = lastPos;
                     }
                 }
 
                 if (bestPos == null) {
                     bestPos = LightPropagator.findValidLightPos(level, eyePos, entity.blockPosition(), searchRadius,
-                            new Vec3(entity.getX(), entity.getEyeY(), entity.getZ()));
+                            new Vec3(entity.getX(), LightCalculator.lightY(entity), entity.getZ()));
                 }
 
                 if (bestPos != null) {
@@ -1178,7 +1178,7 @@ public class LightLogic {
                     // of the anchor, and penalizing that distance made the level flap
                     // between N and N-1 as the eye crossed the boundary while moving.
                     // Only dim anchors that are genuinely far away (e.g. the in-wall case).
-                    double dist = Math.sqrt(bestPos.distToCenterSqr(entity.getX(), entity.getEyeY(), entity.getZ()));
+                    double dist = Math.sqrt(bestPos.distToCenterSqr(entity.getX(), LightCalculator.lightY(entity), entity.getZ()));
                     lightLevel = Math.max(0, lightLevel - (int) Math.floor(Math.max(0, dist - 1.0)));
                 } else {
                     sourcePosCache.remove(sourceId);
@@ -1225,7 +1225,7 @@ public class LightLogic {
         List<ShipRef> ships = Ships.intersecting(level, reach);
         if (ships.isEmpty()) return;
 
-        Vec3 eye = new Vec3(entity.getX(), entity.getEyeY(), entity.getZ());
+        Vec3 eye = new Vec3(entity.getX(), LightCalculator.lightY(entity), entity.getZ());
         boolean isPlayer = entity instanceof Player;
 
         for (ShipRef ship : ships) {
@@ -1310,10 +1310,6 @@ public class LightLogic {
         anchors.put(key, new CachedAnchor(found, now));
     }
 
-    /** Light sources a burning ship gives at most. */
-    private static final int SHIP_FIRE_LIGHTS = 4;
-    /** A burning ship whose blocks span more than this along a horizontal shipyard axis gets two lights along it. */
-    private static final int SHIP_FIRE_SPREAD_SPAN = 8;
     /**
      * Ticks a ship burns before its lights come on. Camafy tells clients which ships burn every 5 ticks, and Colorful
      * Lighting gives a light block its colour when the block arrives (fire's, from Lively Lighting's client half, only
@@ -1326,7 +1322,7 @@ public class LightLogic {
     /**
      * A Valkyrien Skies ship on fire (Camafy's {@code ShipFire}) is a light source like a burning entity: a light of
      * a burning entity's level at each burning part (its block, nudged toward the ship's up so the cell above a deck is
-     * the nearest anchor; the largest parts first, at most {@value #SHIP_FIRE_LIGHTS}), or, when the whole ship burns,
+     * the nearest anchor; the largest parts first, at most {@value ShipFirePoints#MOST}), or, when the whole ship burns,
      * on its top blocks spread over its box. Each one goes the ways a ship's own lamp and a held torch over a ship go:
      * into the world at its world position (lighting the terrain round the ship, and other ships, following the ship as
      * it moves and turns) and anchored in the ship's own shipyard (lighting its blocks). Every light block comes from
@@ -1361,47 +1357,11 @@ public class LightLogic {
         return added;
     }
 
-    /** Shipyard points a burning ship's lights come from (see {@link #addShipFireLights}). */
     private static List<Vec3> shipFirePoints(ServerLevel level, ShipRef ship, long shipId) {
-        List<Vec3> points = new ArrayList<>();
-        double[] parts = net.camacraft.camafy.compat.vs.ShipFire.burningParts(level, shipId);
-        int count = parts.length / 5;
         // a ship set alight all at once, or whose parts have spread all over it, keeps its parts: it burns all over
-        if (count > 0 && net.camacraft.camafy.compat.vs.ShipFire.burningShare(level, shipId) < 0.999F) {
-            Integer[] order = new Integer[count];
-            for (int i = 0; i < count; i++) order[i] = i;
-            // the largest parts first; the part's block settles ties, so the choice never flickers between equals
-            Arrays.sort(order, Comparator.<Integer>comparingDouble(i -> -parts[5 * i + 3])
-                    .thenComparingDouble(i -> parts[5 * i]).thenComparingDouble(i -> parts[5 * i + 1])
-                    .thenComparingDouble(i -> parts[5 * i + 2]));
-            for (int k = 0; k < Math.min(SHIP_FIRE_LIGHTS, count); k++) {
-                int i = order[k];
-                points.add(new Vec3(parts[5 * i] + 0.5, parts[5 * i + 1] + 0.8, parts[5 * i + 2] + 0.5));
-            }
-            return points;
-        }
-        // burns all over: its top blocks at one or two places along each horizontal axis of its box
-        BoundingBox box = ship.shipyardBlocks();
-        if (box == null) return points;
-        int nx = box.getXSpan() > SHIP_FIRE_SPREAD_SPAN ? 2 : 1;
-        int nz = box.getZSpan() > SHIP_FIRE_SPREAD_SPAN ? 2 : 1;
-        for (int i = 0; i < nx; i++) {
-            for (int j = 0; j < nz; j++) {
-                int x = box.minX() + (int) ((i + 0.5) * box.getXSpan() / nx);
-                int z = box.minZ() + (int) ((j + 0.5) * box.getZSpan() / nz);
-                for (int y = box.maxY(); y >= box.minY(); y--) {
-                    net.minecraft.world.level.block.state.BlockState state = LightPropagator.loadedState(level, new BlockPos(x, y, z));
-                    if (state == null) break; // not loaded: nothing waits for a chunk
-                    if (state.isAir() || state.is(net.minecraft.world.level.block.Blocks.LIGHT)) continue;
-                    points.add(new Vec3(x + 0.5, y + 0.8, z + 0.5));
-                    break;
-                }
-            }
-        }
-        if (points.isEmpty()) {
-            points.add(new Vec3(box.minX() + box.getXSpan() / 2.0, box.maxY() + 0.8, box.minZ() + box.getZSpan() / 2.0));
-        }
-        return points;
+        boolean partly = net.camacraft.camafy.compat.vs.ShipFire.burningShare(level, shipId) < 0.999F;
+        double[] parts = partly ? net.camacraft.camafy.compat.vs.ShipFire.burningParts(level, shipId) : new double[0];
+        return ShipFirePoints.of(ship, parts, 5, pos -> LightPropagator.loadedState(level, pos));
     }
 
     /** The light at its anchor, dimmed by the anchor's distance to the light's exact shipyard position. */
@@ -1554,7 +1514,7 @@ public class LightLogic {
     /**
      * At most {@code cap} of a ship's lamps (max_lamps_per_ship): the brightest first, then the nearest a player
      * (their world positions now); the rest are left out until the next scan. Every projected lamp is a light block
-     * moving with the ship, so a ship carrying very many lamps cost clients their frames (2026-10-17).
+     * moving with the ship, so a ship carrying very many lamps costs clients their frames.
      */
     private static Map<BlockPos, Integer> capShipLamps(ServerLevel level, ShipRef ship, Map<BlockPos, Integer> emitters, int cap) {
         if (cap <= 0 || emitters.size() <= cap) return emitters;
@@ -1683,7 +1643,7 @@ public class LightLogic {
      */
     private static void addUltraSources(ServerLevel level, Entity entity, int lightLevel, Map<BlockPos, LightCluster> ultraClusters, long source) {
         double eyeX = entity.getX();
-        double eyeY = entity.getEyeY();
+        double eyeY = LightCalculator.lightY(entity);
         double eyeZ = entity.getZ();
         BlockPos basePos = BlockPos.containing(eyeX, eyeY, eyeZ);
         boolean isPlayer = entity instanceof Player;

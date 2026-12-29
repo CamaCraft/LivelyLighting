@@ -59,6 +59,7 @@ public final class ClientLightEngine {
     private final Map<Long, Fade> fades = new HashMap<>();
     private final ShipLamps shipLamps = new ShipLamps();
     private final ContraptionLamps contraptionLamps = new ContraptionLamps();
+    private final ShipFires shipFires = new ShipFires();
     private final WorldLamps worldLamps = new WorldLamps();
     private final ClientClusters clusters = new ClientClusters();
 
@@ -115,6 +116,7 @@ public final class ClientLightEngine {
         apiLast.clear();
         shipLamps.forget();
         contraptionLamps.forget();
+        shipFires.forget();
         worldLamps.forget();
         clusters.forget();
         holds.clear();
@@ -307,6 +309,7 @@ public final class ClientLightEngine {
         }
         shipLamps.collect(level, camera, config, falloff, out);
         contraptionLamps.collect(level, camera, config, falloff, out);
+        shipFires.collect(level, camera, cull, config, falloff, out);
         // the world's lamps for the ships beside them (0.9.0)
         worldLamps.collect(level, camera, config, out);
         collectApi(level, config, falloff, out);
@@ -969,7 +972,7 @@ public final class ClientLightEngine {
             double bob = itemBob ? Math.sin((item.getAge() + Math.min(1.0f, pt)) / 10.0 + item.bobOffs) * 0.1 : 0.0;
             return p.add(0, 0.25 + bob, 0);
         }
-        return p.add(0, entity.getEyeHeight(), 0);
+        return p.add(0, LightCalculator.lightHeight(entity), 0);
     }
 
     /**

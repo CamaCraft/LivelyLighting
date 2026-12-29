@@ -12,12 +12,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import java.util.Arrays;
 
 /**
- * What a light block of the mod stands for, so that a client with Colorful Lighting gives it its source's colour (the
- * owner, 2026-10-12: a fast trail, a light put away, two ships' merged lamps and the dim edge of a world lamp's light on
- * a ship all came out white). Colorful Lighting guessed a light block's colour from the coloured entity nearest it, or
+ * What a light block of the mod stands for, so that a client with Colorful Lighting gives it its source's colour.
+ * On its own, Colorful Lighting guesses a light block's colour from the coloured entity nearest it, or
  * from the light stored round the block's mirror across a ship's boundary; a light far behind a fast holder, one whose
- * holder no longer holds anything, one standing for several lamps or one at the dim edge of a lamp's reach had none of
- * those, and fell back to white. Now every light carries its sources ({@link LightCluster#sources()}), the server tells
+ * holder no longer holds anything, one standing for several lamps or one at the dim edge of a lamp's reach has none of
+ * those, and would fall back to white. So every light carries its sources ({@link LightCluster#sources()}), the server tells
  * clients ({@code LightSourceSync}) and the client gives Colorful Lighting the colour ({@code client.LightSourceColors}).
  *
  * <p>A light's sources are at most {@value #MAX} (kind, value) pairs, packed as {@code long[2n]}:
@@ -25,8 +24,8 @@ import java.util.Arrays;
  * client knows when its own copy of the entity has caught up); {@link #WORLD_LAMP} / {@link #SHIP_LAMP}: a lamp's light
  * (its block position, in the world or in a ship's shipyard); {@link #FIRE}: a burning ship's. The kind's upper bits
  * carry the source's own light level ({@link #kindOf}, {@link #levelOf}): a light merged from several sources is
- * coloured by the brightest, the others weighing in by their level (a burning mob holding an enchanted sword, whose
- * glow is plain white at level 6, lit white: every source counted alike, white won each channel, 2026-10-17).
+ * coloured by the brightest, the others weighing in by their level (counted alike, a burning mob holding an enchanted
+ * sword, whose glow is plain white at level 6, would light white: white wins each channel).
  */
 public final class LightSources {
     public static final int ENTITY = 1, WORLD_LAMP = 2, SHIP_LAMP = 3, FIRE = 4;

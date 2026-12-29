@@ -315,10 +315,9 @@ public class LightPropagator {
                 } else { // newLevel <= 0
                     if (currentLevel > 0 && !removeLight(level, pos) && stillPlaced(level, pos)) {
                         // couldn't be taken out (its chunk is going or gone): the block is still there with its
-                        // record, so keep tracking it and try again next run (2026-10-10). Dropped here, it was
-                        // tracked by nothing: a light blocks Valkyrien Skies unloaded with a ship's chunks before
-                        // it faded kept shining in that ship whenever it came back, until a chunk-load sweep that
-                        // could miss it (the owner's one-block ships "lit up and tinted" in the dark).
+                        // record, so keep tracking it and try again next run. Dropped here, it would be tracked by
+                        // nothing: a light block Valkyrien Skies unloads with a ship's chunks before it fades would
+                        // keep shining in that ship whenever it came back, until a chunk-load sweep that can miss it.
                         keepFailed(pos, currentLevel, trackAsPlayerLight, nextCurrentLights, nextCurrentPlayerLights);
                     }
                 }
@@ -561,9 +560,8 @@ public class LightPropagator {
      * ({@code MixinLevelChunk.clearChunk}, called from {@code moveTerrainAcrossDimensions}, for
      * instance VS Genesis carrying a ship into space) and never primes them again, while the chunk
      * stays loaded until it unloads: any {@code setBlock} there throws in
-     * {@code LevelChunk.setBlockState}. A light projected onto that ship went on being placed into
-     * its old chunks, which crashed the owner's server twice on 2026-10-01 (a gasoline explosion,
-     * a ship forced through lava).</p>
+     * {@code LevelChunk.setBlockState}. Placing a light projected onto that ship into its old chunks
+     * would crash the server.</p>
      */
     public static LevelChunk writableChunk(Level level, BlockPos pos) {
         LevelChunk chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);

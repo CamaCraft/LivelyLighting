@@ -158,6 +158,43 @@ public final class EmbeddiumOptions {
                         .setImpact(OptionImpact.LOW)
                         .build())
                 .build();
+        OptionGroup bloom = OptionGroup.createBuilder()
+                .add(OptionImpl.createBuilder(boolean.class, storage)
+                        .setName(Component.literal("Bloom"))
+                        .setTooltip(Component.literal("What gives light spreads a soft glow round it. Works with any resource pack. A PBR pack makes it more exact. A shader pack has its own, so this one stands aside then."))
+                        .setControl(TickBoxControl::new)
+                        .setBinding((c, v) -> c.bloom = v, c -> c.bloom)
+                        .setImpact(OptionImpact.MEDIUM)
+                        .build())
+                .add(OptionImpl.createBuilder(int.class, storage)
+                        .setName(Component.literal("Bloom Strength"))
+                        .setTooltip(Component.literal("How strong the glow is."))
+                        .setControl(opt -> new SliderControl(opt, 0, 300, 10, ControlValueFormatter.percentage()))
+                        .setBinding((c, v) -> c.bloom_strength = v / 100.0, c -> (int) Math.round(Math.max(0.0, Math.min(3.0, c.bloom_strength)) * 100))
+                        .setImpact(OptionImpact.LOW)
+                        .build())
+                .add(OptionImpl.createBuilder(int.class, storage)
+                        .setName(Component.literal("Bloom Threshold"))
+                        .setTooltip(Component.literal("How bright a pixel of a light source has to be to glow."))
+                        .setControl(opt -> new SliderControl(opt, 0, 100, 5, ControlValueFormatter.percentage()))
+                        .setBinding((c, v) -> c.bloom_threshold = v / 100.0, c -> (int) Math.round(Math.max(0.0, Math.min(1.0, c.bloom_threshold)) * 100))
+                        .setImpact(OptionImpact.LOW)
+                        .build())
+                .add(OptionImpl.createBuilder(int.class, storage)
+                        .setName(Component.literal("Bloom Fade In Daylight"))
+                        .setTooltip(Component.literal("How much of the glow daylight takes away."))
+                        .setControl(opt -> new SliderControl(opt, 0, 100, 5, ControlValueFormatter.percentage()))
+                        .setBinding((c, v) -> c.bloom_daylight_fade = v / 100.0, c -> (int) Math.round(Math.max(0.0, Math.min(1.0, c.bloom_daylight_fade)) * 100))
+                        .setImpact(OptionImpact.LOW)
+                        .build())
+                .add(OptionImpl.createBuilder(boolean.class, storage)
+                        .setName(Component.literal("Bloom On Mobs And Effects"))
+                        .setTooltip(Component.literal("Bloom also on what shines without being a lamp: glowing eyes, blazes, fire, particles, beams and lasers."))
+                        .setControl(TickBoxControl::new)
+                        .setBinding((c, v) -> c.bloom_entities = v, c -> c.bloom_entities)
+                        .setImpact(OptionImpact.LOW)
+                        .build())
+                .build();
         OptionGroup budgets = OptionGroup.createBuilder()
                 .add(OptionImpl.createBuilder(int.class, storage)
                         .setName(Component.literal("Shader Lights"))
@@ -201,13 +238,13 @@ public final class EmbeddiumOptions {
                         .setTooltip(Component.literal("Puts every setting on this page back to its default. Nothing changes until you press Apply, and Undo takes it back."))
                         .setControl(opt -> new ButtonControl(opt, Component.literal("Reset"), () -> {
                             LivelyConfig.Client defaults = LivelyConfig.clientDefaults();
-                            for (OptionGroup group : ImmutableList.of(look, beams, budgets)) {
+                            for (OptionGroup group : ImmutableList.of(look, beams, bloom, budgets)) {
                                 for (Option<?> option : group.getOptions()) storage.offerDefault(option, defaults);
                             }
                         }))
                         .setBinding((c, v) -> {}, c -> false)
                         .build())
                 .build();
-        return new OptionPage(Component.literal("Lively Lighting"), ImmutableList.of(look, beams, budgets, reset));
+        return new OptionPage(Component.literal("Lively Lighting"), ImmutableList.of(look, beams, bloom, budgets, reset));
     }
 }

@@ -26,13 +26,18 @@ import java.util.concurrent.ConcurrentHashMap;
  * block whose rule needs more than that keeps its default state's light.
  */
 public final class PlacedLight {
-    private static final Map<Block, Integer> KNOWN = new ConcurrentHashMap<>();
+    private static final Map<Block, BlockState> KNOWN = new ConcurrentHashMap<>();
 
     private PlacedLight() {}
 
     /** The light of the block as its item would place it, 0 to 15. Without a level the default state's, asked again later. */
     public static int of(Block block, @Nullable Level level) {
-        Integer known = KNOWN.get(block);
+        return stateOf(block, level).getLightEmission();
+    }
+
+    /** The state itself. */
+    public static BlockState stateOf(Block block, @Nullable Level level) {
+        BlockState known = KNOWN.get(block);
         if (known != null) return known;
         BlockState state = block.defaultBlockState();
         int light = state.getLightEmission();
@@ -44,19 +49,19 @@ public final class PlacedLight {
             }
         }
         if (differs) {
-            if (level == null) return light;
+            if (level == null) return state;
             try {
                 BlockPos pos = new BlockPos(0, level.getMinBuildHeight() - 1024, 0);
                 BlockPlaceContext context = new BlockPlaceContext(level, null, InteractionHand.MAIN_HAND, new ItemStack(block),
                         new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false));
                 BlockState placed = block.getStateForPlacement(context);
-                if (placed != null && placed.getBlock() == block) light = placed.getLightEmission();
+                if (placed != null && placed.getBlock() == block) state = placed;
             } catch (Throwable t) {
                 // a placement rule that needs a player or a real place: the default state's light
             }
         }
-        KNOWN.put(block, light);
-        return light;
+        KNOWN.put(block, state);
+        return state;
     }
 
     /** Whether the block has been asked. */
