@@ -1,6 +1,9 @@
 {
   "replace": false,
   "values": [
-    "livelylighting:headlight"
+    {
+      "id": "livelylighting:headlight",
+      "required": false
+    }
   ]
 }

@@ -6,8 +6,9 @@
       "bonus_rolls": 0,
       "entries": [
         {
-          "type": "minecraft:item",
-          "name": "livelylighting:headlight",
+          "type": "minecraft:tag",
+          "name": "livelylighting:spotlight",
+          "expand": false,
           "functions": [
             {
               "function": "minecraft:copy_nbt",

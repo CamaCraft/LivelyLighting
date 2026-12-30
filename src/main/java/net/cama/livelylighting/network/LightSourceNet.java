@@ -8,7 +8,9 @@ import net.camacraft.camafy.network.Packets;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.network.ConnectionData;
 import net.minecraftforge.network.NetworkEvent;
+import net.minecraftforge.network.NetworkHooks;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -60,7 +62,7 @@ public final class LightSourceNet {
     public static void register() {
         // "3": the Mode message; "2": each source's kind carries its level. An older client doesn't have
         // the channel and keeps Colorful Lighting's own guess; it is lit by the server's blocks as always.
-        net = CamafyChannel.createOptional(ResourceLocation.fromNamespaceAndPath(LivelyLighting.MODID, "light_sources"), "3");
+        net = CamafyChannel.createOptional(CHANNEL, "3");
         net.clientbound(Lights.class, Lights::encode, Lights::decode, Lights::handle);
         net.clientbound(Mode.class, Mode::encode, Mode::decode, Mode::handle);
         // 0.11.0: one notch of a sneaking holder's mouse wheel on a zoomable spot light (source.BeamScroll). After the two
@@ -72,9 +74,16 @@ public final class LightSourceNet {
         return net != null;
     }
 
+    private static final ResourceLocation CHANNEL = ResourceLocation.fromNamespaceAndPath(LivelyLighting.MODID, "light_sources");
+
     /** Whether the player's client has this version of the mod (and so draws its own light in the client modes). */
     public static boolean hasChannel(ServerPlayer player) {
-        return net != null && net.hasChannel(player);
+        if (net == null || !net.hasChannel(player)) return false;
+        // A Forge client names its channels in its handshake, and that list decides. Forge's own test also counts the
+        // channels a client registers after login, and that list can hold the server's own names: a client without the
+        // mod then counted as having it, and hybrid mode placed no light blocks for it (0.15.1).
+        ConnectionData data = NetworkHooks.getConnectionData(player.connection.connection);
+        return data == null || data.getChannels().containsKey(CHANNEL);
     }
 
     /** The channel itself (null before registration), for the client to ask whether its server has it. */

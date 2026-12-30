@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.15.1 — 2026-12-29
+
+### Added
+
+- The server setting `spotlight_block`. Turn it off and players can join without the mod again: the server lights them with light blocks. That server has no spotlight.
+
+### Fixed
+
+- In `hybrid` mode the server placed no light blocks for players without the mod.
+
 ## 0.15.0 — 2026-12-27
 
 ### Added

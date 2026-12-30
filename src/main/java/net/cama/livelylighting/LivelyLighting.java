@@ -27,13 +27,19 @@ public class LivelyLighting
         IEventBus modEventBus = context.getModEventBus();
 
         modEventBus.addListener(this::commonSetup);
-        // the headlight block (0.13.0): its registries, its light through Camafy's DynamicLights, its settings channel
-        net.cama.livelylighting.headlight.Headlights.register(modEventBus);
+        // the headlight block (0.13.0): its registries, its light through Camafy's DynamicLights, its settings channel.
+        // A server with spotlight_block off registers none of it, so clients without the mod can join (0.15.1).
+        boolean spotlight = LivelyConfig.spotlightBlock();
+        if (spotlight) {
+            net.cama.livelylighting.headlight.Headlights.register(modEventBus);
+        } else {
+            LOGGER.info("spotlight_block is off: the spotlight is not registered, and clients without Lively Lighting can join");
+        }
 
         MinecraftForge.EVENT_BUS.register(this);
 
         // a client with the mod joins servers without it and draws its own light there (client.draw_without_server); a server
-        // with it needs it on its clients, for the headlight block
+        // with it needs it on its clients for the headlight block, unless spotlight_block is off there
         context.registerExtensionPoint(IExtensionPoint.DisplayTest.class, () -> new IExtensionPoint.DisplayTest(() -> IExtensionPoint.DisplayTest.IGNORESERVERONLY, (a, b) -> true));
         // dynamic light as the world's own light on the server (0.6.0), and Camafy's lightAt on both sides
         net.cama.livelylighting.source.GameplayLights.init();
@@ -47,7 +53,7 @@ public class LivelyLighting
         if (net.minecraftforge.fml.loading.FMLEnvironment.dist.isClient()) {
             modEventBus.addListener((FMLClientSetupEvent e) -> e.enqueueWork(net.cama.livelylighting.client.dynamic.ClientLights::init));
             // the headlight's tinted lens and its settings screen (0.13.0)
-            net.cama.livelylighting.client.headlight.HeadlightClient.init(modEventBus);
+            if (spotlight) net.cama.livelylighting.client.headlight.HeadlightClient.init(modEventBus);
             // a lantern on the Curios belt hangs at the hip (0.10.1), in every lighting mode
             modEventBus.addListener((FMLClientSetupEvent e) -> e.enqueueWork(net.cama.livelylighting.client.BeltLanterns::init));
             // LambDynamicLights-format item light files in resource packs, read at every resource reload (0.5.1)

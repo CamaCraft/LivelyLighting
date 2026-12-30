@@ -19,6 +19,7 @@ You can also change an option in game with `/ll config <option> <value>`. If the
 | --- | --- | --- |
 | `enable` | `true` | Turns the mod on or off. |
 | `lighting_mode` | `hybrid` | `client`: the game of each player draws the light. `server_blocks`: the server places invisible light blocks. `hybrid`: like `client`, plus light blocks for players without the mod. Only the server's value counts. |
+| `spotlight_block` | `true` | `false` on a server: the spotlight block is left out, so players can join without the mod. The server lights them with light blocks (`hybrid` or `server_blocks`). Needs a restart. |
 | `max_light_sources` | `500` | The most lights at once. |
 | `auto_detect_block_light` | `true` | An item gives light if its block does. |
 | `auto_detect_blacklist` | `["minecraft:light"]` | Items that the option above skips. |

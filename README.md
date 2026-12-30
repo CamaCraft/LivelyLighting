@@ -19,6 +19,8 @@ A Forge mod for Minecraft 1.20.1 that adds dynamic light. A torch lights your wa
 
 Lively Lighting needs Forge 47.4 or later and [Camafy](https://github.com/CamaCraft/Camafy) 0.1.169 or later. Put both jars in the `mods` folder of the server and of every client. A client with the mod can also join servers that don't have it, and still draws the light.
 
+The mod can also run on the server alone. Set `spotlight_block` to `false` in the server's `config/livelylighting/livelylighting.json`: players then join without the mod, and the server lights them with invisible light blocks. That server has no spotlight.
+
 These mods are optional:
 
 - [Colorful Lighting](https://github.com/Camawama/colorful-lighting-sodium) 2.16.0 or later adds the colors and the blacklight. Without it, light is white and shines through walls.

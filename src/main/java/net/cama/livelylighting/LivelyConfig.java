@@ -44,6 +44,9 @@ public class LivelyConfig {
     // can see them, and clients with the mod draw their own. Read by the server (the integrated one too);
     // every client is told the mode on login.
     public String lighting_mode = "hybrid";
+    // Whether the spotlight block exists (0.15.1). Off on a server: the mod registers nothing, so players without it can
+    // join and are given light blocks ("hybrid" or "server_blocks"). Read once when the game starts.
+    public boolean spotlight_block = true;
     public int max_light_sources = 500;
     public boolean enchanted_items_glow = true;
     public boolean fire_aspect_glow = true;
@@ -542,6 +545,25 @@ public class LivelyConfig {
             load();
         }
         return instance;
+    }
+
+    private static Boolean spotlightBlockAtStart;
+
+    /** {@code spotlight_block} as the file had it when the game started: the registries can't change after that. */
+    public static synchronized boolean spotlightBlock() {
+        if (spotlightBlockAtStart == null) {
+            boolean on = true;
+            if (CONFIG_FILE.exists()) {
+                try (FileReader reader = new FileReader(CONFIG_FILE)) {
+                    JsonElement value = JsonParser.parseReader(reader).getAsJsonObject().get("spotlight_block");
+                    if (value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean()) on = value.getAsBoolean();
+                } catch (Exception e) {
+                    // load() deals with a file that can't be read; the block stays
+                }
+            }
+            spotlightBlockAtStart = on;
+        }
+        return spotlightBlockAtStart;
     }
 
     public static void load() {
