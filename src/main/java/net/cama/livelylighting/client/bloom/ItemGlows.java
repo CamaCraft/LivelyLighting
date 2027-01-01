@@ -84,7 +84,7 @@ public final class ItemGlows {
     }
 
     private static ItemGlows drawing() {
-        if (!Bloom.isDrawing() || !RenderSystem.isOnRenderThread()) return null;
+        if (!Bloom.isDrawing() || Bloom.isDrawingBehindPortal() || !RenderSystem.isOnRenderThread()) return null;
         return Bloom.isDrawingHand() ? HAND : LEVEL;
     }
 

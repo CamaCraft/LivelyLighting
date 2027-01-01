@@ -335,6 +335,9 @@ public class LivelyConfig {
         // Camafy's LightSource.rainbow; a stoneling, a kart with star power) change colour smoothly, once round in some
         // seconds. Off: they are drawn in plain light of their level, with no colour of their own and nothing changing.
         public boolean rainbow_lights = true;
+        // Each entity that carries a rainbow light starts at a color of its own and runs a little faster or slower than the
+        // next one, so a group is never one color at once. Off: every light with the same definition changes together.
+        public boolean rainbow_variety = true;
         // Bloom: what gives light spreads a soft glow over the picture round it (/livelylighting bloom on|off). Works with any
         // resource pack. A PBR pack makes it more exact. Off under a shader pack, which has a bloom of its own.
         public boolean bloom = false;

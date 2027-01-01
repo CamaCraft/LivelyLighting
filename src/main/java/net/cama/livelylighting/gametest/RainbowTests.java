@@ -56,6 +56,44 @@ public class RainbowTests {
     }
 
     @GameTest(template = PLATFORM, batch = "rainbow")
+    public static void eachCarrierHasARainbowOfItsOwn(GameTestHelper helper) {
+        int code = Rainbow.code(8f, 0f);
+        java.util.Random random = new java.util.Random(7L);
+        int carriers = 400;
+        int[] sixths = new int[6];
+        java.util.Set<Integer> codes = new java.util.HashSet<>();
+        float slowest = 8f, fastest = 8f;
+        for (int i = 0; i < carriers; i++) {
+            java.util.UUID id = new java.util.UUID(random.nextLong(), random.nextLong());
+            int own = LightData.rainbowOf(code, id);
+            if (!LightData.isRainbow(own)) helper.fail("a carrier's rainbow is no rainbow: " + Integer.toHexString(own));
+            if (own != LightData.rainbowOf(code, id)) helper.fail("a carrier's rainbow changes from one asking to the next");
+            float seconds = Rainbow.seconds(own);
+            slowest = Math.max(slowest, seconds);
+            fastest = Math.min(fastest, seconds);
+            sixths[Math.min(5, (int) (Rainbow.phase(own) * 6f))]++;
+            codes.add(own);
+        }
+        float spread = 8f * LightData.RAINBOW_SPEED_SPREAD;
+        if (slowest > 8f + spread + 0.06f || fastest < 8f - spread - 0.06f) helper.fail("a round takes " + fastest + " to " + slowest + " s, over " + spread + " s from 8");
+        if (slowest < 8f + spread * 0.8f || fastest > 8f - spread * 0.8f) helper.fail("the rounds take only " + fastest + " to " + slowest + " s");
+        for (int n : sixths) if (n < carriers / 12) helper.fail("the starts are bunched: " + java.util.Arrays.toString(sixths) + " of " + carriers + " by sixth of the round");
+        if (codes.size() < carriers * 9 / 10) helper.fail("only " + codes.size() + " rainbows for " + carriers + " carriers");
+        // a definition's own phase still moves the round, and the fastest rainbow is held at its limit
+        java.util.UUID one = new java.util.UUID(11L, 13L);
+        float moved = Rainbow.phase(LightData.rainbowOf(Rainbow.code(8f, 0.25f), one)) - Rainbow.phase(LightData.rainbowOf(code, one));
+        if (Math.abs(moved - Math.floor(moved) - 0.25f) > 2.0e-3f) helper.fail("a definition's phase is lost: moved by " + moved);
+        for (int i = 0; i < 50; i++) {
+            float seconds = Rainbow.seconds(LightData.rainbowOf(Rainbow.code(Rainbow.MIN_SECONDS), new java.util.UUID(random.nextLong(), random.nextLong())));
+            if (seconds < Rainbow.MIN_SECONDS) helper.fail("a carrier's rainbow takes " + seconds + " s, under the limit");
+        }
+        // nothing else is touched
+        if (LightData.rainbowOf(0x123456, one) != 0x123456 || LightData.rainbowOf(-1, one) != -1 || LightData.rainbowOf(LightData.BLACKLIGHT, one) != LightData.BLACKLIGHT
+                || LightData.rainbowOf(code, null) != code) helper.fail("a plain colour or a rainbow without a carrier is changed");
+        helper.succeed();
+    }
+
+    @GameTest(template = PLATFORM, batch = "rainbow")
     public static void aRainbowIsShownAsAPlainColourOrAsPlainLightWhenSwitchedOff(GameTestHelper helper) {
         LivelyConfig config = LivelyConfig.get();
         boolean was = config.client.rainbow_lights;

@@ -129,6 +129,16 @@ final class ClientClusters {
         return light.kind != DynamicLight.Kind.CLUSTER && light.kind != DynamicLight.Kind.WORLD_LAMP;
     }
 
+    /**
+     * Whether two lights may share a group by their colours (0.15.2): a rainbow only with a light on the very same rainbow.
+     * A merged light has one colour, brighter than its members, so rainbows out of step would all be drawn in their blend.
+     */
+    private static boolean together(DynamicLight first, DynamicLight second, boolean rainbows) {
+        if (!rainbows || first.rgb == second.rgb) return true;
+        return !net.cama.livelylighting.dynamiclighting.engine.LightData.isRainbow(first.rgb)
+                && !net.cama.livelylighting.dynamiclighting.engine.LightData.isRainbow(second.rgb);
+    }
+
     private static boolean lamp(DynamicLight light) {
         return light.kind == DynamicLight.Kind.SHIP_LAMP || light.kind == DynamicLight.Kind.CONTRAPTION_LAMP || light.kind == DynamicLight.Kind.SHIP_FIRE;
     }
@@ -207,7 +217,8 @@ final class ClientClusters {
             before[i] = index == null ? -1 : index;
         }
         final List<DynamicLight> grouped = lights;
-        LightClusters.Sight lines = (i, j) -> clear(level, grouped.get(i), grouped.get(j));
+        final boolean rainbows = config.client.rainbow_lights;
+        LightClusters.Sight lines = (i, j) -> together(grouped.get(i), grouped.get(j), rainbows) && clear(level, grouped.get(i), grouped.get(j));
         // the parts that count for something, each as its members' keys
         List<long[]> groups = new ArrayList<>();
         if (n >= 2) {

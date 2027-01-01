@@ -56,6 +56,7 @@ Four iron ingots, a block of glass and a redstone lamp make two spotlights. A sp
 | **Curios** | Light sources in any slot, and a belt slot for lanterns |
 | **Distant Horizons** | Lasers land on the LODs |
 | **Embeddium** | Moving lights cost far less, and the mod gets a settings page |
+| **Immersive Portals** | Lamps seen through a portal have their bloom |
 | **Iron's Spells 'n Spellbooks** | Glowing spells and summoned creatures give light |
 | **KubeJS** | Items added by scripts can be light sources |
 | **LambDynamicLights resource packs** | Their item lights are read too |

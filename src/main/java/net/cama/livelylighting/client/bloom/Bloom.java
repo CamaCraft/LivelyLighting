@@ -53,6 +53,11 @@ public final class Bloom {
     private static final String SHADERS = "/assets/livelylighting/shaders/bloom/";
     private static final int COLOR_UNIT = 0, DEPTH_UNIT = 1, LAST_FRAME_UNIT = 2, SOLID_DEPTH_UNIT = 3, MASKS_UNIT = 4, LAMPS_UNIT = 5, SHINE_UNIT = 6;
     private static final int EMITTERS_UNIT = 7, MOVING_UNIT = 8;
+    /**
+     * Bound only in a frame that shows a portal's land. The two volumes stay at 7 and 8 and a frame without a portal touches
+     * no other unit than it ever did: with the volumes at 8 and 9, particles one sees through were gone under Fabulous graphics.
+     */
+    private static final int PORTAL_DEPTH_UNIT = 9;
     private static final int SMALLEST_PICTURE = 64;
     private static final int MOST_UV_LIGHTS = 4;
 
@@ -90,11 +95,11 @@ public final class Bloom {
     /** Whether {@link #solidDepth} is of the frame being drawn. */
     private static boolean solidDepthTaken, solidDepthFailed;
 
-    /** Whether it runs in this frame, how many levels are being drawn inside each other, and whether the hand is. */
     /** {@code -Dlivelylighting.bloomDebug=1}: the first pass shows why a pixel glows, in the place of its glow. */
     private static final int DEBUG = Integer.getInteger("livelylighting.bloomDebug", 0);
     /** Whether the game tells when it is about to draw the blocks one sees through (the hook in its level renderer took). */
     private static boolean hooked;
+    /** Whether it runs in this frame, how many levels are being drawn inside each other, and whether the hand is. */
     private static boolean running, inHand;
     private static int levels;
 
@@ -113,7 +118,7 @@ public final class Bloom {
     private static final float[] itemMatrices = new float[ItemGlows.MAX * 16];
     private static final float[] screenMins = new float[ScreenGlows.MAX * 4], screenMaxs = new float[ScreenGlows.MAX * 4];
     private static final float[] movingMatrices = new float[MovingLamps.SLOTS * 16], movingBalls = new float[MovingLamps.SLOTS * 4];
-    private static final float[] movingSizes = new float[MovingLamps.SLOTS * 4];
+    private static final float[] movingSizes = new float[MovingLamps.SLOTS * 4], movingPortals = new float[MovingLamps.SLOTS * 4];
     private static final float[] shades = new float[4], shown = new float[8];
     private static final float[] uvPositions = new float[MOST_UV_LIGHTS * 4], uvDirections = new float[MOST_UV_LIGHTS * 4];
 
@@ -156,6 +161,7 @@ public final class Bloom {
         running = active();
         levels = 0;
         inHand = false;
+        PortalDepth.frameStarts();
     }
 
     /** What is drawn from here on to the next frame is no part of the picture: a mod's camera looks at the level. */
@@ -169,6 +175,7 @@ public final class Bloom {
         inUse = false;
         targets.free();
         solidDepth.free();
+        PortalDepth.free();
         Shine.free();
         EmitterVolume.free();
         MovingLamps.free();
@@ -211,16 +218,33 @@ public final class Bloom {
         return inHand;
     }
 
+    /**
+     * Whether what is being drawn belongs to a level inside the one the picture is of, behind a portal. It is seen in another
+     * place than it lies in, and nothing is known of where: an item or a cart that gives light there is not noted.
+     */
+    static boolean isDrawingBehindPortal() {
+        return levels > 1;
+    }
+
     /** At a stage of the level's drawing: the pose and the projection the level is drawn with in this frame. */
     static void view(Matrix4f pose, Matrix4f projection) {
-        if (!running) return;
+        if (!running || levels > 1) return;
         levelView.set(pose);
         levelProjection.set(projection);
         levelViewKnown = true;
     }
 
-    /** The solid world, its entities and its block entities are drawn, and nothing yet of what is seen through. */
+    /**
+     * The solid world, its entities and its block entities are drawn, and nothing yet of what is seen through. Only of the
+     * level the picture is of: one drawn inside it, behind a portal, is a part of its solid world.
+     */
     static void solidWorldDrawn() {
+        if (levels > 1) {
+            if (levels == 2 && running && !failed && MovingLamps.portalOf(Portals.beingDrawn()) > 0) {
+                PortalDepth.solidDrawn(Minecraft.getInstance().getMainRenderTarget());
+            }
+            return;
+        }
         fogStart = RenderSystem.getShaderFogStart();
         fogEnd = RenderSystem.getShaderFogEnd();
         Shine.solidWorldDrawn();
@@ -245,7 +269,7 @@ public final class Bloom {
 
     /** All is drawn, and under Fabulous graphics the picture is about to be put together. */
     static void allDrawn() {
-        if (Minecraft.useShaderTransparency()) copyDepth();
+        if (levels <= 1 && Minecraft.useShaderTransparency()) copyDepth();
     }
 
     private static void copyDepth() {
@@ -297,8 +321,15 @@ public final class Bloom {
         return new Depths(fits ? seenThrough.getDepthTextureId() : solid, solid, solid);
     }
 
-    /** After the level is drawn. */
+    /** After a level is drawn: the one the picture is of, or one inside it, behind a portal. */
     static void render(Matrix4f projection, Camera camera, float partialTick) {
+        if (levels > 0) {
+            if (levels == 1 && running && !failed && RenderSystem.isOnRenderThread()) {
+                int portal = MovingLamps.portalOf(Portals.beingDrawn());
+                if (portal > 0) PortalDepth.take(Minecraft.getInstance().getMainRenderTarget(), portal);
+            }
+            return;
+        }
         if (!levelViewKnown) {
             levelView.rotationX((float) Math.toRadians(camera.getXRot())).rotateY((float) Math.toRadians(camera.getYRot() + 180f));
             levelProjection.set(projection);
@@ -327,7 +358,8 @@ public final class Bloom {
         long started = System.nanoTime();
         GpuTimer timer = hand ? handTimer : levelTimer;
         if (GPU_TIME) timer.begin();
-        try (SavedState ignored = new SavedState(SHINE_UNIT + 1, EMITTERS_UNIT, MOVING_UNIT)) {
+        boolean portals = !hand && PortalDepth.any();
+        try (SavedState ignored = new SavedState((portals ? PORTAL_DEPTH_UNIT : SHINE_UNIT) + 1, EMITTERS_UNIT, MOVING_UNIT)) {
             if (prefilter == null) compile();
             targets.fit(picture.width, picture.height);
             GL11C.glDisable(GL11C.GL_BLEND);
@@ -381,13 +413,14 @@ public final class Bloom {
             prefilter.set("u_WindowMin", corner.x, corner.y, corner.z);
         }
 
-        int moving = hand ? 0 : MovingLamps.bind(MOVING_UNIT, camera, partialTick, movingMatrices, movingBalls, movingSizes);
+        int moving = hand ? 0 : MovingLamps.bind(MOVING_UNIT, camera, partialTick, movingMatrices, movingBalls, movingSizes, movingPortals);
         prefilter.set("u_Moving", moving);
         prefilter.set("u_MovingEmitters", MOVING_UNIT);
         if (moving > 0) {
             prefilter.setMatrices("u_MovingFromRel", movingMatrices, moving);
             prefilter.setVectors("u_MovingBall", movingBalls, moving);
             prefilter.setVectors("u_MovingSize", movingSizes, moving);
+            prefilter.setVectors("u_MovingPortal", movingPortals, moving);
         }
 
         prefilter.set("u_Masks", MASKS_UNIT);
@@ -471,6 +504,11 @@ public final class Bloom {
         prefilter.set("u_Depth", DEPTH_UNIT);
         prefilter.set("u_SolidDepth", SOLID_DEPTH_UNIT);
         prefilter.set("u_Shine", SHINE_UNIT);
+        boolean portals = !hand && PortalDepth.any();
+        prefilter.set("u_Portals", portals ? 1 : 0);
+        // a sampler without a texture keeps to a unit that holds one of its kind
+        prefilter.set("u_PortalDepth", portals ? PORTAL_DEPTH_UNIT : DEPTH_UNIT);
+        if (portals) bind(PORTAL_DEPTH_UNIT, PortalDepth.texture());
         bind(SHINE_UNIT, shines ? Shine.mask() : 0);
         bind(SOLID_DEPTH_UNIT, depths.solid);
         bind(DEPTH_UNIT, depths.front);

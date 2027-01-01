@@ -37,8 +37,8 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * The bloom's light sources on what moves: Valkyrien Skies ships and Create contraptions. Their blocks are not where they are
- * drawn, so the {@link EmitterVolume} never holds their lamps. Each of the nearest that carry any gets a box of {@link LampCells
+ * The bloom's light sources on what moves, Valkyrien Skies ships and Create contraptions, and behind Immersive Portals'
+ * portals. Their blocks are not where they are drawn, so the {@link EmitterVolume} never holds their lamps. Each of the nearest that carry any gets a box of {@link LampCells
  * cells} round its lamps, in its own block grid, in a texture of their own. The first pass turns a pixel's place into that grid.
  *
  * <p>One that moves or turns costs no more than its matrix. Its box is made anew only when it is another one than before, and
@@ -72,6 +72,17 @@ final class MovingLamps {
         void add(BlockPos place, short cell) {
             places.add(place);
             cells.add(cell);
+        }
+
+        /** Leaves out what lies outside the cube that starts here. */
+        void keep(int x, int y, int z) {
+            for (int i = places.size() - 1; i >= 0; i--) {
+                BlockPos place = places.get(i);
+                int px = place.getX() - x, py = place.getY() - y, pz = place.getZ() - z;
+                if ((px | py | pz) >= 0 && px < SIZE && py < SIZE && pz < SIZE) continue;
+                places.remove(i);
+                cells.removeShort(i);
+            }
         }
 
         /** The box round them, or as much of it round a place as fits. */
@@ -130,6 +141,14 @@ final class MovingLamps {
 
         /** Whether its faces are shaded by where they point in the world, and not in its block grid. */
         abstract boolean isShadedByTheWorld();
+
+        /**
+         * The number of the portal it is seen through: its lamps are looked up only for the pixels {@link PortalDepth} has
+         * under that number, and nothing else is looked up there. 0 for what is seen from anywhere.
+         */
+        int portal() {
+            return 0;
+        }
     }
 
     private static final class Ship extends Carrier {
@@ -238,6 +257,77 @@ final class MovingLamps {
         }
     }
 
+    /** The land behind one of Immersive Portals' portals: it is drawn here, and its blocks are in another place or level. */
+    private static final class Portal extends Carrier {
+        final Entity entity;
+        /** The cube of the land behind it that was looked at last, and whether there was one. */
+        int x, y, z;
+        boolean looked;
+
+        Portal(Entity entity) {
+            this.entity = entity;
+        }
+
+        @Override
+        CompletableFuture<@Nullable Box> look(ClientLevel level, Vec3 camera) {
+            Portals.View shown = Portals.view(entity);
+            looked = shown != null;
+            if (shown == null) return CompletableFuture.completedFuture(null);
+            // as much of it as fits, from the portal on in the direction it is looked through
+            Vector3d eye = new Matrix4d(shown.toWorld()).invert().transformPosition(new Vector3d(camera.x, camera.y, camera.z));
+            Vector3d ahead = new Vector3d(shown.leadsTo().x - eye.x, shown.leadsTo().y - eye.y, shown.leadsTo().z - eye.z);
+            if (ahead.lengthSquared() > 1.0e-6) ahead.normalize(SIZE / 2.0 - 4);
+            double nearX = shown.leadsTo().x + ahead.x, nearY = shown.leadsTo().y + ahead.y, nearZ = shown.leadsTo().z + ahead.z;
+            int x = this.x = Mth.floor(nearX) - SIZE / 2, y = this.y = Mth.floor(nearY) - SIZE / 2, z = this.z = Mth.floor(nearZ) - SIZE / 2;
+            ClientLevel behind = shown.level();
+            List<Ship.Part> parts = new ArrayList<>();
+            for (int cx = x >> 4; cx <= x + SIZE - 1 >> 4; cx++) {
+                for (int cz = z >> 4; cz <= z + SIZE - 1 >> 4; cz++) {
+                    if (!(behind.getChunk(cx, cz, ChunkStatus.FULL, false) instanceof LevelChunk chunk)) continue;
+                    LevelChunkSection[] column = chunk.getSections();
+                    for (int cy = y >> 4; cy <= y + SIZE - 1 >> 4; cy++) {
+                        int number = cy - behind.getMinSection();
+                        LevelChunkSection section = number < 0 || number >= column.length ? null : column[number];
+                        if (section != null && !section.hasOnlyAir()) parts.add(new Ship.Part(section, cx << 4, cy << 4, cz << 4));
+                    }
+                }
+            }
+            return CompletableFuture.supplyAsync(() -> {
+                Found found = new Found();
+                for (Ship.Part part : parts) Ship.look(part.section(), behind, part.x(), part.y(), part.z(), found);
+                found.keep(x, y, z);
+                return found.box(nearX, nearY, nearZ);
+            }, Util.backgroundExecutor());
+        }
+
+        @Override
+        @Nullable Matrix4d toWorld(float partialTick) {
+            Portals.View shown = Portals.view(entity);
+            return shown == null ? null : shown.toWorld();
+        }
+
+        @Override
+        boolean isLarge() {
+            return true;
+        }
+
+        @Override
+        boolean isShadedByTheWorld() {
+            return false;
+        }
+
+        @Override
+        int portal() {
+            return entity.getId() + 1;
+        }
+
+        /** Whether a block is in the land that was looked at; its level is not known here, so one of another may count too. */
+        boolean holds(BlockPos pos) {
+            int px = pos.getX() - x, py = pos.getY() - y, pz = pos.getZ() - z;
+            return looked && (px | py | pz) >= 0 && px < SIZE && py < SIZE && pz < SIZE;
+        }
+    }
+
     // everything here is on the client's thread, but for the looks at ships
     private static final Map<Object, Carrier> carriers = new HashMap<>();
     private static List<Carrier> nearest = List.of();
@@ -264,9 +354,13 @@ final class MovingLamps {
         searchedAt = NEVER;
     }
 
-    /** A block changed: a ship that has it is looked at again within a few ticks. */
+    /** A block changed: a ship that has it, or the land behind a portal, is looked at again within a few ticks. */
     static void blockChanged(BlockPos pos) {
-        if (carriers.isEmpty() || !Ships.available() || !Ships.inShipyard(searchedLevel, pos)) return;
+        if (carriers.isEmpty()) return;
+        if (Portals.available()) {
+            for (Carrier carrier : carriers.values()) if (carrier instanceof Portal portal && portal.holds(pos)) carrier.changed = true;
+        }
+        if (!Ships.available() || !Ships.inShipyard(searchedLevel, pos)) return;
         ShipRef ship = Ships.managing(searchedLevel, pos);
         Carrier carrier = ship == null ? null : carriers.get(ship.id());
         if (carrier != null) carrier.changed = true;
@@ -331,15 +425,26 @@ final class MovingLamps {
                 carrier.seen = true;
             }
         }
+        if (Portals.available()) {
+            for (Entity entity : level.entitiesForRendering()) {
+                if (!Portals.is(entity)) continue;
+                double distance = Math.sqrt(entity.getBoundingBox().distanceToSqr(camera));
+                if (distance > REACH) continue;
+                Carrier carrier = carriers.computeIfAbsent(entity, key -> new Portal(entity));
+                carrier.distance = distance;
+                carrier.seen = true;
+            }
+        }
         carriers.values().removeIf(carrier -> !carrier.seen);
     }
 
     /**
      * Uploads what is new, binds the texture to its unit and writes the boxes out: what takes a place relative to the camera
      * into a box's cells, the ball round it, and its size with the slot it lies in (as many as a box has cells a side more where
-     * {@link Carrier#isShadedByTheWorld}). For the render thread, inside the bloom's saved GL state.
+     * {@link Carrier#isShadedByTheWorld}), and first of four the {@link Carrier#portal number} of the portal it is seen through.
+     * For the render thread, inside the bloom's saved GL state.
      */
-    static int bind(int unit, Vec3 camera, float partialTick, float[] matrices, float[] balls, float[] sizes) {
+    static int bind(int unit, Vec3 camera, float partialTick, float[] matrices, float[] balls, float[] sizes, float[] portals) {
         if (nearest.isEmpty()) return 0;
         GL13C.glActiveTexture(GL13C.GL_TEXTURE0 + unit);
         if (texture == 0) create();
@@ -368,6 +473,7 @@ final class MovingLamps {
             sizes[count * 4 + 1] = box.sy;
             sizes[count * 4 + 2] = box.sz;
             sizes[count * 4 + 3] = slot + (carrier.isShadedByTheWorld() ? SIZE : 0);
+            portals[count * 4] = carrier.portal();
             Matrix4d into = toWorld.invert().translate(camera.x, camera.y, camera.z).translateLocal(-box.x, -box.y, -box.z);
             for (int column = 0; column < 4; column++) {
                 for (int row = 0; row < 4; row++) matrices[count * 16 + column * 4 + row] = (float) into.get(column, row);
@@ -422,6 +528,16 @@ final class MovingLamps {
         texture = 0;
         upload = null;
         Arrays.fill(slots, null);
+    }
+
+    /**
+     * The number the land behind portals is kept under while it is drawn: that of the nearest of them that has lamps behind
+     * it. 0 when none has, and nothing needs keeping.
+     */
+    static int portalOf(List<? extends Entity> portals) {
+        if (portals.isEmpty()) return 0;
+        for (Carrier carrier : nearest) if (carrier instanceof Portal portal && portals.contains(portal.entity)) return carrier.portal();
+        return 0;
     }
 
     static int lamps() {

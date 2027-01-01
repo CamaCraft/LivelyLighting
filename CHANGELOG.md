@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.15.2 — 2026-12-31
+
+### Changed
+
+- Rainbow lights on entities no longer change color in step: each one starts at its own color and runs a little faster or slower. New option: `client.rainbow_variety`.
+- Rainbow lights near each other keep their own colors. They blended into one merged light.
+
+### Fixed
+
+- Lamps seen through an Immersive Portals portal now have their bloom, behind glass and water too.
+- A lamp boxed in stained glass on a Create contraption lights the world in the glass's color, as one on a Valkyrien Skies ship does.
+
 ## 0.15.1 — 2026-12-29
 
 ### Added

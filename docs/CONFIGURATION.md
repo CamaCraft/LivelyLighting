@@ -100,6 +100,7 @@ These options are in the `client` group, so the command calls them `client.rende
 | `world_light` | `true` | Other mods on your client see the light too. |
 | `map_refresh` | `true` | Xaero's maps are redrawn where a light has moved. |
 | `rainbow_lights` | `true` | Rainbow lights change color. Off, they are white. |
+| `rainbow_variety` | `true` | Each entity's rainbow light starts at its own color and runs a little faster or slower. Off, lights with the same definition change together. |
 | `uv_reactive_entities` | `true` | The mobs in `uv_definitions` glow under a blacklight. |
 | `hand_sway` | `0.5` | How far a held light trails behind when you turn, `0` to `1`. |
 | `hand_bob` | `0.33` | How much a held light nods when you walk, `0` to `1`. |

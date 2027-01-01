@@ -117,6 +117,26 @@ public class LightData {
         return net.cama.livelylighting.LivelyConfig.get().client.rainbow_lights ? net.camacraft.camafy.light.Rainbow.rgbAt(rgb, ticks) : -1;
     }
 
+    /** How far a carrier's rainbow runs faster or slower than its definition's: up to this share of the period either way. */
+    public static final float RAINBOW_SPEED_SPREAD = 0.12f;
+
+    /**
+     * A rainbow as one carrier shows it (0.15.2, {@code client.rainbow_variety}): the definition's rainbow moved to a place of
+     * its own on the round and a little faster or slower, both from the carrier's id, so two of a kind side by side are out
+     * of step and drift apart, and every client sees the same. Any other colour, and a rainbow without a carrier, as it is.
+     */
+    public static int rainbowOf(int rgb, @javax.annotation.Nullable java.util.UUID carrier) {
+        if (carrier == null || !isRainbow(rgb)) return rgb;
+        long h = carrier.getMostSignificantBits() ^ Long.rotateLeft(carrier.getLeastSignificantBits(), 31);
+        h = (h ^ (h >>> 33)) * 0xff51afd7ed558ccdL;
+        h = (h ^ (h >>> 33)) * 0xc4ceb9fe1a85ec53L;
+        h ^= h >>> 33;
+        float phase = (h & 0xFFFF) / 65536f;
+        float speed = 1f + (((h >>> 16) & 0xFFFF) / 65535f * 2f - 1f) * RAINBOW_SPEED_SPREAD;
+        return net.camacraft.camafy.light.Rainbow.code(net.camacraft.camafy.light.Rainbow.seconds(rgb) * speed,
+                net.camacraft.camafy.light.Rainbow.phase(rgb) + phase);
+    }
+
     /**
      * A light's colour as plain {@code 0xRRGGBB}: a blacklight's violet, a rainbow's colour now ({@link #rainbowTime}; -1 while
      * rainbows are switched off), any other colour itself, -1 kept.

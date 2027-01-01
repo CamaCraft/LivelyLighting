@@ -83,7 +83,7 @@ final class InstancedLamps {
 
     /** The game has drawn its entities. One it drew with a renderer of its own is known already and is not noted twice. */
     static void entitiesDrawn(RenderLevelStageEvent event) {
-        if (carriers.isEmpty() || !Bloom.isDrawing()) return;
+        if (carriers.isEmpty() || !Bloom.isDrawing() || Bloom.isDrawingBehindPortal()) return;
         EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
         Vec3 camera = event.getCamera().getPosition();
         float partialTick = event.getPartialTick();

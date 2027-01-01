@@ -40,12 +40,13 @@ final class ContraptionLamps {
 
     /**
      * {@code level}: the level the block gives light at (Colorful Lighting's for it, 0.9.0); {@code absorb}: what it takes away
-     * instead, or 0; {@code headlight}: a headlight's settings (0.13.0), null for any other lamp.
+     * instead, or 0; {@code headlight}: a headlight's settings (0.13.0), null for any other lamp; {@code tint}: what the
+     * contraption's own blocks round the lamp keep of its light ({@link #leaving}), 0xFFFFFF for all of it.
      */
     private record Lamp(BlockPos pos, BlockState state, int level, int absorb,
-                        net.cama.livelylighting.headlight.HeadlightSettings headlight) {
+                        net.cama.livelylighting.headlight.HeadlightSettings headlight, int tint) {
         Lamp(BlockPos pos, BlockState state, int level, int absorb) {
-            this(pos, state, level, absorb, null);
+            this(pos, state, level, absorb, null, 0xFFFFFF);
         }
     }
 
@@ -118,7 +119,7 @@ final class ContraptionLamps {
                             data != null && data.contains(net.cama.livelylighting.headlight.HeadlightSettings.TAG, net.minecraft.nbt.Tag.TAG_COMPOUND)
                                     ? data.getCompound(net.cama.livelylighting.headlight.HeadlightSettings.TAG) : null);
                     int hl = settings.level(data == null ? 0 : data.getInt("Power"));
-                    if (hl > 0) lamps.add(new Lamp(e.getKey().immutable(), state, hl, 0, settings));
+                    if (hl > 0) lamps.add(new Lamp(e.getKey().immutable(), state, hl, 0, settings, 0xFFFFFF));
                     continue;
                 }
                 if (state.is(Blocks.LIGHT) && !config.light_blocks_are_lamps) continue;
@@ -129,7 +130,7 @@ final class ContraptionLamps {
                 }
                 if (state.getLightEmission() <= 0) continue;
                 int lvl = LightColors.levelOf(state);
-                if (lvl > 0) lamps.add(new Lamp(e.getKey().immutable(), state, lvl, 0));
+                if (lvl > 0) lamps.add(new Lamp(e.getKey().immutable(), state, lvl, 0, null, leaving(blocks, e.getKey())));
             }
         } catch (Throwable t) {
             failed = true;
@@ -189,6 +190,49 @@ final class ContraptionLamps {
         }
         int level = def != null ? def.levelOf(lamp.state) : lamp.level;
         int rgb = def != null && def.color() >= 0 ? def.color() : LightColors.ofBlock(lamp.state);
+        // a plain colour only: ultraviolet and a rainbow keep theirs
+        if (lamp.tint != 0xFFFFFF && (rgb == -1 || rgb >>> 24 == 0)) rgb = tinted(rgb, lamp.tint);
         return new DynamicLight(key, DynamicLight.Kind.CONTRAPTION_LAMP, mover, null, level, rgb, LightShape.POINT, 0f, level, falloff);
+    }
+
+    /**
+     * What the contraption's own blocks keep of a lamp's light on its way out, as 0xRRGGBB shares of 255: the mean over the
+     * lamp's six sides of what the block there lets pass (stained glass its colour, nothing or a block light passes all of it;
+     * a solid block is no way out and doesn't count). A beacon boxed in blue stained glass lit the ground white: the
+     * contraption's blocks are not among the blocks the light is followed through, as a ship's are.
+     */
+    private static int leaving(Map<BlockPos, Object> blocks, BlockPos pos) {
+        float r = 0f, g = 0f, b = 0f;
+        int ways = 0;
+        boolean tints = false;
+        for (Direction side : Direction.values()) {
+            BlockState beside = blocks.get(pos.relative(side)) instanceof net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate.StructureBlockInfo info
+                    ? info.state() : null;
+            if (beside != null && !beside.isAir()) {
+                LaserFilters.Filter filter = LaserFilters.of(beside);
+                if (filter.tints()) {
+                    r += filter.r();
+                    g += filter.g();
+                    b += filter.b();
+                    ways++;
+                    tints = true;
+                    continue;
+                }
+                if (beside.canOcclude()) continue;
+            }
+            r += 1f;
+            g += 1f;
+            b += 1f;
+            ways++;
+        }
+        if (!tints) return 0xFFFFFF;
+        return Math.round(255f * r / ways) << 16 | Math.round(255f * g / ways) << 8 | Math.round(255f * b / ways);
+    }
+
+    /** A colour with each channel's share of a tint; a lamp without a colour of its own counts as white. */
+    private static int tinted(int rgb, int tint) {
+        if (rgb < 0) rgb = 0xFFFFFF;
+        int out = (rgb >> 16 & 0xFF) * (tint >> 16 & 0xFF) / 255 << 16 | (rgb >> 8 & 0xFF) * (tint >> 8 & 0xFF) / 255 << 8 | (rgb & 0xFF) * (tint & 0xFF) / 255;
+        return out == 0 ? 0x010101 : out;
     }
 }

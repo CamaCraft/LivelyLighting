@@ -44,7 +44,7 @@ uniform int u_Flames;
 uniform vec4 u_Shade;
 // How bright the game shows a block in light of each of a lamp's eight strengths.
 uniform vec4 u_Shown[2];
-// Lamps on ships and contraptions: boxes of such cells, each in its carrier's own block grid. A box begins 64 texels further on
+// Lamps on ships and contraptions, and behind portals: boxes of such cells, each in its carrier's own block grid. A box begins 64 texels further on
 // for every slot (the size's w, 64 more for a contraption, whose faces are shaded by where they point in the world); the matrix
 // takes a place relative to the camera into its cells, the ball lies round it.
 uniform int u_Moving;
@@ -52,6 +52,13 @@ uniform sampler3D u_MovingEmitters;
 uniform mat4 u_MovingFromRel[12];
 uniform vec4 u_MovingBall[12];
 uniform vec4 u_MovingSize[12];
+// What a portal shows is drawn where it is seen and lies in another place. Where the picture shows such land, u_PortalDepth
+// has the depth it was drawn at in its red, the number of its portal in its green and the depth of its solid world in its blue
+// (0 when that isn't known); the picture's own depth is the portal's there. A carrier with that number (u_MovingPortal's x)
+// is the land behind that portal: its lamps are looked up there and nowhere else. u_Portals is 1 when there is any.
+uniform int u_Portals;
+uniform sampler2D u_PortalDepth;
+uniform vec4 u_MovingPortal[12];
 // Items and single blocks that give light: a ball round each, its cell, and what takes a place onto its model.
 uniform int u_Items;
 uniform vec4 u_ItemBall[16];
@@ -178,6 +185,40 @@ vec3 cellAt(vec3 at, vec3 forward, float slack) {
     return dot(off, axis) < slack ? mix(floor(at), side - step(forward, vec3(0.0)), axis) : floor(at);
 }
 
+// The block of a carrier's box in a cell of it, nothing outside the box.
+vec4 carriedIn(int i, vec3 cell) {
+    if (any(lessThan(cell, vec3(0.0))) || any(greaterThanEqual(cell, u_MovingSize[i].xyz))) return vec4(0.0);
+    return texelFetch(u_MovingEmitters, ivec3(cell) + ivec3(0, 0, 64 * (int(u_MovingSize[i].w) % 64)), 0);
+}
+
+// The light source a place shows on a carrier, false when it shows none there. Facing and turn as below.
+bool carried(int i, vec3 rel, vec3 forward, vec3 under, out Source lamp, inout mat3 turn) {
+    vec3 off = rel - u_MovingBall[i].xyz;
+    if (dot(off, off) >= u_MovingBall[i].w * u_MovingBall[i].w) return false;
+    float dist = length(rel);
+    vec3 at = (u_MovingFromRel[i] * vec4(rel, 1.0)).xyz, cell;
+    vec4 block;
+    if (u_MovingPortal[i].x > 0.0) {
+        // the land behind a portal lies as still as the world does: the same cells as there
+        vec3 along = mat3(u_MovingFromRel[i]) * forward;
+        cell = cellAt(at, along, 0.002 + dist * dist * 4.0e-6);
+        block = carriedIn(i, cell);
+        if (block.a <= 0.0) {
+            cell = cellAt(at, along, 0.01);
+            block = carriedIn(i, cell);
+        }
+    } else {
+        // on what moves the place is less exact: a little way into what the pixel shows
+        cell = floor((u_MovingFromRel[i] * vec4(rel + forward * (0.03 + dist * dist * 4.0e-6), 1.0)).xyz);
+        block = carriedIn(i, cell);
+    }
+    if (block.a <= 0.0) return false;
+    lamp = lampAt(block, at - cell, (u_MovingFromRel[i] * vec4(under, 1.0)).xyz - cell, false);
+    if (int(u_MovingSize[i].w) < 64) turn = mat3(u_MovingFromRel[i]);
+    else if (lamp.shaded && lamp.facing != UNKNOWN) lamp.facing = normalize(lamp.facing * mat3(u_MovingFromRel[i]));
+    return true;
+}
+
 // The light source a place shows. Where a face of it is shaded, facing is turned to the axes it is shaded along; while it is
 // unknown, turn takes a direction in the world to those axes.
 Source sourceAt(vec3 rel, out mat3 turn) {
@@ -201,21 +242,9 @@ Source sourceAt(vec3 rel, out mat3 turn) {
         }
         if (block.a > 0.0) return lampAt(block, at - cell, under + u_CamInVolume - cell, false);
     }
-    // on what moves the place is less exact: a little way into what the pixel shows
-    vec3 inside = rel + forward * (0.03 + dist * dist * 4.0e-6);
+    Source lamp;
     for (int i = 0; i < u_Moving; i++) {
-        vec3 off = rel - u_MovingBall[i].xyz;
-        if (dot(off, off) >= u_MovingBall[i].w * u_MovingBall[i].w) continue;
-        cell = (u_MovingFromRel[i] * vec4(inside, 1.0)).xyz;
-        if (any(lessThan(cell, vec3(0.0))) || any(greaterThanEqual(cell, u_MovingSize[i].xyz))) continue;
-        cell = floor(cell);
-        int slot = int(u_MovingSize[i].w);
-        vec4 block = texelFetch(u_MovingEmitters, ivec3(cell) + ivec3(0, 0, 64 * (slot % 64)), 0);
-        if (block.a <= 0.0) continue;
-        Source lamp = lampAt(block, (u_MovingFromRel[i] * vec4(rel, 1.0)).xyz - cell, (u_MovingFromRel[i] * vec4(under, 1.0)).xyz - cell, false);
-        if (slot < 64) turn = mat3(u_MovingFromRel[i]);
-        else if (lamp.shaded && lamp.facing != UNKNOWN) lamp.facing = normalize(lamp.facing * mat3(u_MovingFromRel[i]));
-        return lamp;
+        if (u_MovingPortal[i].x <= 0.0 && carried(i, rel, forward, under, lamp, turn)) return lamp;
     }
     for (int i = 0; i < u_Items; i++) {
         vec3 off = rel - u_ItemBall[i].xyz;
@@ -226,19 +255,34 @@ Source sourceAt(vec3 rel, out mat3 turn) {
     return NO_SOURCE;
 }
 
-float depthAt(ivec2 px, bool behind) {
+// The light source a place shows in the land behind a portal, of that portal's number.
+Source sourceBehind(float portal, vec3 rel, out mat3 turn) {
+    turn = mat3(1.0);
+    float dist = length(rel);
+    vec3 forward = rel / max(dist, 1.0e-4);
+    Source lamp;
+    for (int i = 0; i < u_Moving; i++) {
+        if (u_MovingPortal[i].x == portal && carried(i, rel, forward, rel + forward * (0.008 + dist * 0.0002), lamp, turn)) return lamp;
+    }
+    return NO_SOURCE;
+}
+
+// The depth of a pixel: of all the picture shows (0), of its solid world (1), of the land behind a portal (2), or of that
+// land's solid world (3).
+float depthAt(ivec2 px, int of) {
     px = clamp(px, ivec2(0), u_Size - 1);
-    return behind ? texelFetch(u_SolidDepth, px, 0).r : texelFetch(u_Depth, px, 0).r;
+    if (of >= 2) return of == 2 ? texelFetch(u_PortalDepth, px, 0).r : texelFetch(u_PortalDepth, px, 0).b;
+    return of == 1 ? texelFetch(u_SolidDepth, px, 0).r : texelFetch(u_Depth, px, 0).r;
 }
 
 // Which way the surface a pixel shows faces, from the places the pixels beside it show: of two across from each other the nearer
 // one, for the other may show something else.
-vec3 facingAt(ivec2 px, bool behind, vec3 rel) {
+vec3 facingAt(ivec2 px, int of, vec3 rel) {
     vec3 edges[2];
     for (int i = 0; i < 2; i++) {
         ivec2 next = ivec2(1 - i, i);
         vec2 ndc = (vec2(px) + 0.5) / vec2(u_Size) * 2.0 - 1.0, further = vec2(next) / vec2(u_Size) * 2.0;
-        vec3 on = placeAt(ndc + further, depthAt(px + next, behind)) - rel, back = rel - placeAt(ndc - further, depthAt(px - next, behind));
+        vec3 on = placeAt(ndc + further, depthAt(px + next, of)) - rel, back = rel - placeAt(ndc - further, depthAt(px - next, of));
         edges[i] = dot(on, on) < dot(back, back) ? on : back;
     }
     vec3 facing = cross(edges[0], edges[1]);
@@ -294,13 +338,39 @@ vec3 glowAt(ivec2 px) {
     bool behind = source.strength <= 0.0 && covered;
     vec3 shown = behind ? placeAt(ndc, solid) : rel;
     if (behind) source = sourceAt(shown, turn);
+    // a portal: what it shows lies where the land behind it was drawn
+    int layer = behind ? 1 : 0;
+    bool through = false;
+    if (source.strength <= 0.0 && u_Portals > 0) {
+        vec3 portal = texelFetch(u_PortalDepth, px, 0).rgb;
+        if (portal.g > 0.0 && portal.r < 1.0) {
+            vec3 there = placeAt(ndc, portal.r);
+            mat3 turned;
+            Source lamp = sourceBehind(portal.g, there, turned);
+            // glass or water on the far side
+            bool glass = lamp.strength <= 0.0 && portal.b > portal.r && portal.b < 1.0;
+            if (glass) {
+                there = placeAt(ndc, portal.b);
+                lamp = sourceBehind(portal.g, there, turned);
+            }
+            if (lamp.strength > 0.0) {
+                source = lamp;
+                shown = there;
+                turn = turned;
+                through = true;
+                layer = glass ? 3 : 2;
+                // or of this side, before the portal
+                behind = glass || covered;
+            }
+        }
+    }
     // for finding a fault: red where the pixel's own place is a light source, green where it is taken for glass before one,
-    // blue wherever the solid world lies behind what the pixel shows
-    if (u_Debug > 0) return vec3(source.strength > 0.0 && !behind ? 0.6 : 0.0, source.strength > 0.0 && behind ? 0.6 : 0.0, covered ? 0.6 : 0.0);
+    // both where it is one behind a portal, blue wherever the solid world lies behind what the pixel shows
+    if (u_Debug > 0) return vec3(source.strength > 0.0 && (!behind || through) ? 0.6 : 0.0, source.strength > 0.0 && (behind || through) ? 0.6 : 0.0, covered ? 0.6 : 0.0);
     if (dark && source.least == NOTHING) return own;
     if (source.strength > 0.0) {
         float lift = 1.0 / source.shown;
-        if (source.shaded) lift *= liftOf(source.facing != UNKNOWN ? source.facing : normalize(turn * facingAt(px, behind, shown)));
+        if (source.shaded) lift *= liftOf(source.facing != UNKNOWN ? source.facing : normalize(turn * facingAt(px, layer, shown)));
         vec3 seen = min(col * lift, vec3(1.0));
         if (source.least != NOTHING) seen = max(seen, source.least * (1.0 - smoothstep(u_Fog.x, max(u_Fog.y, u_Fog.x + 0.01), length(shown))));
         mx = max(seen.r, max(seen.g, seen.b));

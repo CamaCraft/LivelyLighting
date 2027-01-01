@@ -853,6 +853,8 @@ public final class ClientLightEngine {
         }
         // a definition without a colour takes Colorful Lighting's for the stack, or for the entity (its own, what it holds, fire)
         int rgb = data.color;
+        // a rainbow starts where its carrier's does and runs at its carrier's pace (0.15.2)
+        if (config.client.rainbow_variety) rgb = net.cama.livelylighting.dynamiclighting.engine.LightData.rainbowOf(rgb, entity.getUUID());
         if (wanted > 0) {
             if (rgb < 0) rgb = stack != null && !stack.isEmpty() ? LightColors.ofItem(stack) : LightColors.ofEntity(entity);
             if (rgb >= 0) colours.put(key, rgb);
